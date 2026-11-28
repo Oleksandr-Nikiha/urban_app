@@ -32,6 +32,9 @@ jobs:
       - name: Перевірка синтаксису
         run: python -m compileall -q api/src bot/src
 
+      - name: Перевірка контрактів фронтенду та web-shared
+        run: python scripts/check_frontend_contracts.py
+
   imports:
     name: Імпорт застосунків
     runs-on: ubuntu-latest
