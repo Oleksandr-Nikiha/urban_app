@@ -151,7 +151,9 @@ async def redoc_html(settings=Depends(get_settings)):
 
 
 @app.get("/openapi.json", include_in_schema=False)
-async def openapi_direct():
+async def openapi_direct(settings=Depends(get_settings)):
+    if not settings.api_debug:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     return JSONResponse(app.openapi())
 
 
