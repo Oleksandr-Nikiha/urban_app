@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+/* Фірмові кольори приходять з brands/<id>/brand.ts як CSS-змінні --brand-*
+   (їх вставляє vite.config.ts у <head>). Тут вони стають Tailwind-кольорами:
+   bg-accent, text-accent-light, border-secondary-border/30 тощо. */
+@theme inline {
+  --color-accent: var(--brand-accent);
+  --color-accent-light: var(--brand-accent-light);
+  --color-accent-dark: var(--brand-accent-dark);
+  --color-on-accent: var(--brand-on-accent);
+  --color-accent-soft: var(--brand-accent-soft);
+  --color-accent-gradient-from: var(--brand-accent-gradient-from);
+  --color-secondary: var(--brand-secondary);
+  --color-secondary-dark: var(--brand-secondary-dark);
+  --color-secondary-text: var(--brand-secondary-text);
+  --color-secondary-text-strong: var(--brand-secondary-text-strong);
+  --color-secondary-border: var(--brand-secondary-border);
+  --color-careers-to: var(--brand-careers-gradient-to);
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  background-color: #0F1115;
+}
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #0F1115;
+    color: #F1F5F9;
+    min-height: 100vh;
+    position: relative;
+  }
+
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -10;
+    pointer-events: none;
+    background-color: #0F1115;
+    background-image:
+      radial-gradient(circle at 10% 10%, rgba(var(--brand-glow-primary), 0.20) 0%, transparent 45%),
+      radial-gradient(circle at 90% 15%, rgba(var(--brand-glow-secondary), 0.32) 0%, transparent 50%),
+      radial-gradient(circle at 50% 50%, rgba(var(--brand-glow-primary), 0.10) 0%, transparent 60%),
+      radial-gradient(circle at 85% 85%, rgba(var(--brand-glow-secondary), 0.28) 0%, transparent 50%),
+      radial-gradient(circle at 15% 90%, rgba(51, 65, 85, 0.30) 0%, transparent 50%);
+  }
+
+  h1, h2, .font-display {
+    font-family: 'Playfair Display', Georgia, serif;
+  }
+}
+
+/* Telegram Login Widget — плавне обрізання кутів без чорних артефактів */
+iframe[id^="telegram-login"],
+iframe[src*="oauth.telegram.org"] {
+  border-radius: 20px !important;
+  overflow: hidden !important;
+  background-color: transparent !important;
+  border: none !important;
+}
+
+/* Приємний темний графітовий скролбар */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #121417;
+}
+::-webkit-scrollbar-thumb {
+  background: #252A34;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #363D4B;
+}
+
+/* Приховування скролбару для горизонтальної стрічки категорій */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+

@@ -117,18 +117,23 @@ services:
           cpus: "1.0"
           memory: 1G
 
+  # Сайт закладу з шаблону web-shop, бренд croissants. Профіль "croissants".
   web-croissants:
+    profiles: ["croissants"]
     build:
-      context: ./web-croissants
+      context: ./web-shop
       dockerfile: Dockerfile.dev
     restart: unless-stopped
     environment:
+      BRAND: croissants
+      PORT: "5174"
       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/urban-bites/api}
       VITE_TELEGRAM_BOT_USERNAME: ${BOT_USERNAME:-urban_bites_tst_bot}
     ports:
       - "5174:5174"
     volumes:
-      - ./web-croissants:/app
+      - ./web-shop:/app
+      - /app/node_modules
     command: sh -c "[ -d node_modules/vite ] || npm install; npm run dev -- --host 0.0.0.0"
     logging:
       driver: "json-file"
@@ -141,18 +146,23 @@ services:
           cpus: "1.0"
           memory: 1G
 
+  # Сайт закладу з шаблону web-shop, бренд pizza. Профіль "pizza".
   web-pizza:
+    profiles: ["pizza"]
     build:
-      context: ./web-pizza
+      context: ./web-shop
       dockerfile: Dockerfile.dev
     restart: unless-stopped
     environment:
+      BRAND: pizza
+      PORT: "5175"
       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/urban-bites/api}
       VITE_TELEGRAM_BOT_USERNAME: ${BOT_USERNAME:-urban_bites_tst_bot}
     ports:
       - "5175:5175"
     volumes:
-      - ./web-pizza:/app
+      - ./web-shop:/app
+      - /app/node_modules
     command: sh -c "[ -d node_modules/vite ] || npm install; npm run dev -- --host 0.0.0.0"
     logging:
       driver: "json-file"
@@ -165,7 +175,9 @@ services:
           cpus: "1.0"
           memory: 1G
 
+  # Портал мережі (кілька закладів + клуб). Профіль "group": для бізнесу з одним закладом не потрібен.
   web-group:
+    profiles: ["group"]
     build:
       context: ./web-group
       dockerfile: Dockerfile.dev

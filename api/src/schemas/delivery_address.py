@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from src.config import get_settings
+
 
 class DeliveryAddressOut(BaseModel):
     """Публічна інформація про доступну вулицю доставки для клієнтів."""
@@ -27,7 +29,7 @@ class AdminDeliveryAddressOut(BaseModel):
 class DeliveryAddressCreateIn(BaseModel):
     """Створення нової адреси в довіднику."""
 
-    city: str = Field(default="Вишгород", min_length=1, max_length=100)
+    city: str = Field(default_factory=lambda: get_settings().default_city, min_length=1, max_length=100)
     street: str = Field(..., min_length=1, max_length=255)
     is_active: bool = True
     notes: str | None = Field(default=None, max_length=500)

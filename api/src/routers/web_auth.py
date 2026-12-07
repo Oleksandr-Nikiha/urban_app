@@ -232,7 +232,7 @@ async def auth_phone_login(
                       delivery_address, additional_address, is_phone_verified, bonus_balance
             """,
             payload.telegram_id,
-            full_name or "Клієнт URBAN CLUB",
+            full_name or f"Клієнт {get_settings().loyalty_name}",
             first_name,
             last_name,
             norm_phone,

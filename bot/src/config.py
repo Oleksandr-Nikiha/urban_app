@@ -16,6 +16,19 @@ class Settings(BaseSettings):
     database_url: str
     manager_chat_id: int | None = None
 
+    # --- Бренд (white-label). Змінюються через .env, без правок коду ---
+    # Назва мережі/бізнесу в повідомленнях клієнтам
+    brand_name: str = "Urban Bites"
+    # Назва програми лояльності
+    loyalty_name: str = "URBAN CLUB"
+    # Місто за замовчуванням для адрес доставки
+    default_city: str = "Вишгород"
+    # Заклади мережі через кому — для привітання в боті
+    brand_venues: str = "Urban Pizza & Sushi,Urban Bakery & Coffee"
+
+    def brand_venue_list(self) -> list[str]:
+        return [v.strip() for v in self.brand_venues.split(",") if v.strip()]
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

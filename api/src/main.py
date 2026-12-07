@@ -108,7 +108,7 @@ async def lifespan(app: FastAPI):
     await disconnect_db()
 
 
-app = FastAPI(title="Urban Bites API", lifespan=lifespan)
+app = FastAPI(title=f"{get_settings().brand_name} API", lifespan=lifespan)
 
 
 # Mini App віддається з іншого origin, ніж API (у dev — Vite на :5173,

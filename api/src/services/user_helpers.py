@@ -31,7 +31,7 @@ def _user_to_out(
     if not d.get("id"):
         d["id"] = 1
     if not d.get("full_name"):
-        d["full_name"] = "Клієнт URBAN CLUB"
+        d["full_name"] = f"Клієнт {get_settings().loyalty_name}"
     if not d.get("phone"):
         d["phone"] = "+380000000000"
     if not d.get("first_name"):

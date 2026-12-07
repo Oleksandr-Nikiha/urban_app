@@ -138,6 +138,36 @@ jobs:
       - name: Збірка
         run: npx vite build
 
+  web-shop:
+    name: Сайт закладу (web-shop) — ${{ matrix.brand }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        brand: [pizza, croissants]
+    defaults:
+      run:
+        working-directory: web-shop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-shop/package-lock.json
+
+      - name: Встановити залежності
+        run: npm ci
+
+      - name: Перевірка типів
+        run: npx tsc --noEmit
+
+      - name: Збірка
+        env:
+          BRAND: ${{ matrix.brand }}
+        run: npx vite build
+
   build:
     name: Збірка образів
     runs-on: ubuntu-latest
