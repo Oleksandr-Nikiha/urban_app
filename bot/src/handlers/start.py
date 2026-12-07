@@ -1,3 +1,4 @@
+import html
 import uuid
 from datetime import UTC, datetime
 
@@ -176,6 +177,12 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     lang = (message.from_user.language_code or "uk").lower()
     is_en = lang.startswith("en")
 
+    venues = settings.brand_venue_list() or [settings.brand_name]
+    venues_html = [f"<b>{html.escape(v)}</b>" for v in venues]
+    venues_en = " and ".join(venues_html)
+    venues_uk = " та ".join(venues_html)
+    brand_html = html.escape(settings.brand_name)
+
     if user:
         if is_en:
             verified_badge = (
@@ -186,8 +193,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
             text = (
                 f"Welcome back, {user['full_name']}! 👋\n"
                 f"({verified_badge})\n\n"
-                "Explore dishes from <b>Urban Pizza & Sushi</b> "
-                "and <b>Urban Bakery & Coffee</b> — your cart is waiting."
+                f"Explore dishes from {venues_en} — your cart is waiting."
             )
         else:
             verified_badge = (
@@ -198,22 +204,20 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
             text = (
                 f"Вітаємо знову, {user['full_name']}! 👋\n"
                 f"({verified_badge})\n\n"
-                "Обирайте страви з <b>Urban Pizza & Sushi</b> "
-                "та <b>Urban Bakery & Coffee</b> — кошик чекає."
+                f"Обирайте страви з {venues_uk} — кошик чекає."
             )
     else:
         if is_en:
             text = (
-                "Welcome to <b>Urban Bites</b>! 👋\n\n"
-                "Order food from <b>Urban Pizza & Sushi</b> and <b>Urban Bakery & Coffee</b>.\n"
-                "Open the menu to choose delivery or pickup across Kyiv."
+                f"Welcome to <b>{brand_html}</b>! 👋\n\n"
+                f"Order food from {venues_en}.\n"
+                "Open the menu to choose delivery or pickup."
             )
         else:
             text = (
-                "Вітаємо в <b>Urban Bites</b>! 👋\n\n"
-                "Тут можна замовити їжу з <b>Urban Pizza & Sushi</b> "
-                "та <b>Urban Bakery & Coffee</b>.\n"
-                "Відкрийте меню — замовляйте швидку доставку або самовивіз по Києву."
+                f"Вітаємо в <b>{brand_html}</b>! 👋\n\n"
+                f"Тут можна замовити їжу з {venues_uk}.\n"
+                "Відкрийте меню — замовляйте швидку доставку або самовивіз."
             )
 
     await message.answer(

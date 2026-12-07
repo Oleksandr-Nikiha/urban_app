@@ -1,0 +1,29 @@
+{
+  "name": "urban-web-shop",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:pizza": "BRAND=pizza vite",
+    "dev:croissants": "BRAND=croissants PORT=5174 vite",
+    "build": "tsc --noEmit && vite build",
+    "build:all": "tsc --noEmit && BRAND=pizza vite build --outDir dist-pizza && BRAND=croissants vite build --outDir dist-croissants",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.5",
+    "@vitejs/plugin-react": "^6.1.1",
+    "tailwindcss": "^4.3.3",
+    "typescript": "^5.9.3",
+    "vite": "^8.2.2"
+  }
+}
+

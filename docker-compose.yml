@@ -170,13 +170,19 @@ services:
           cpus: "0.5"
           memory: 256M
 
+  # Сайт закладу з універсального шаблону web-shop (бренд: web-shop/brands/croissants).
+  # Вмикається профілем "croissants" у COMPOSE_PROFILES (див. .env.example).
   web-croissants:
+    profiles: ["croissants"]
     build:
-      context: ./web-croissants
+      context: ./web-shop
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /api
+        BRAND: croissants
     restart: unless-stopped
+    environment:
+      SITE_PREFIX: /croissant
     ports:
       - "${CROISSANTS_PORT:-8082}:80"
     depends_on:
@@ -193,13 +199,19 @@ services:
           cpus: "0.5"
           memory: 256M
 
+  # Сайт закладу з універсального шаблону web-shop (бренд: web-shop/brands/pizza).
+  # Вмикається профілем "pizza" у COMPOSE_PROFILES (див. .env.example).
   web-pizza:
+    profiles: ["pizza"]
     build:
-      context: ./web-pizza
+      context: ./web-shop
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: /api
+        BRAND: pizza
     restart: unless-stopped
+    environment:
+      SITE_PREFIX: /pizza
     ports:
       - "${PIZZA_PORT:-8083}:80"
     depends_on:
@@ -216,7 +228,9 @@ services:
           cpus: "0.5"
           memory: 256M
 
+  # Портал мережі (кілька закладів + клуб). Профіль "group": для бізнесу з одним закладом не потрібен.
   web-group:
+    profiles: ["group"]
     build:
       context: ./web-group
       dockerfile: Dockerfile

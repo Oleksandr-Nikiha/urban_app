@@ -220,7 +220,7 @@ def get_client_status_message(
     elif status == "completed":
         return (
             f"🏁 <b>Замовлення #{order_id} виконано!</b>\n\n"
-            f"Смачного! Дякуємо, що обираєте Urban Bites. Будемо раді бачити вас знову! ❤️"
+            f"Смачного! Дякуємо, що обираєте {html.escape(get_settings().brand_name)}. Будемо раді бачити вас знову! ❤️"
         )
     elif status in ("rejected", "cancelled"):
         return (

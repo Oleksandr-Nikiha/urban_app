@@ -16,6 +16,8 @@ from typing import Any
 
 import asyncpg
 
+from src.config import get_settings
+
 logger = logging.getLogger(__name__)
 
 
@@ -96,9 +98,10 @@ class BonusService:
             await conn.execute(
                 """
                 INSERT INTO bonus_transactions (user_id, amount, balance_after, transaction_type, description)
-                VALUES ($1, 50, 50, 'welcome', 'Вітальні 50 бонусів URBAN CLUB')
+                VALUES ($1, 50, 50, 'welcome', $2)
                 """,
                 new_id,
+                f"Вітальні 50 бонусів {get_settings().loyalty_name}",
             )
             return await conn.fetchrow("SELECT * FROM users WHERE id = $1", new_id)
         return None
