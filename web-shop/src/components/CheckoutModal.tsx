@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatWebAddress, parseAddressString } from "../utils/address.ts";
 import { fetchDeliveryAddresses, submitWebOrder, updateWebProfile } from "../api/client.ts";
 import { useCart } from "../context/CartContext.tsx";
 import { useModalBehavior } from "../hooks/useModalBehavior.ts";
@@ -131,7 +132,12 @@ export function CheckoutModal({
           loadedAny = true;
         }
         if (userProfile.street && !street) {
-          setStreet(userProfile.street);
+          const parsedAddr = userProfile.house
+            ? { street: userProfile.street, house: userProfile.house, apartment: userProfile.apartment }
+            : parseAddressString(userProfile.street);
+          setStreet(parsedAddr.street);
+          if (parsedAddr.house && !house) setHouse(parsedAddr.house);
+          if (parsedAddr.apartment && !apartment) setApartment(parsedAddr.apartment);
           loadedAny = true;
         }
         if (userProfile.house && !house) {
@@ -228,9 +234,7 @@ export function CheckoutModal({
         setError("Вкажіть номер будинку");
         return;
       }
-      fullAddress = `м. ${brand.address.city}, ${street.trim()}, буд. ${house.trim()}${
-        apartment.trim() ? `, кв./офіс ${apartment.trim()}` : ""
-      }`;
+      fullAddress = formatWebAddress(street, house, apartment, brand.address.city);
     }
 
     const orderItems: WebOrderItemPayload[] = items.map((i) => ({
@@ -252,17 +256,17 @@ export function CheckoutModal({
       } catch {}
     }
 
-    let finalComment = comment.trim();
-    if (bonusDiscount > 0) {
-      const bonusNote = `[Оплачено бонусами URBAN CLUB: -${bonusDiscount} ₴, до сплати: ${finalPrice} ₴]`;
-      finalComment = finalComment ? `${finalComment} • ${bonusNote}` : bonusNote;
-    }
+    const finalComment = comment.trim();
 
     const payload: WebOrderCreatePayload = {
       telegram_id: tgId,
       location_id: resolvedLocationId,
       fulfillment_type: fulfillmentType,
       delivery_address: fullAddress,
+      city: fulfillmentType === "delivery" ? "Київ" : null,
+      street: fulfillmentType === "delivery" ? street.trim() || null : null,
+      house: fulfillmentType === "delivery" ? house.trim() || null : null,
+      apartment: fulfillmentType === "delivery" ? apartment.trim() || null : null,
       contact_name: name.trim(),
       contact_phone: cleanPhone,
       payment_method: paymentMethod,

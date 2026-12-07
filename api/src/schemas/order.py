@@ -4,12 +4,18 @@ from typing import Literal
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.schemas.user import normalize_phone
+from src.services.address import resolve_address
 
 
 class OrderCreateIn(BaseModel):
     fulfillment_type: Literal["delivery", "pickup"]
     location_id: int | None = None
     delivery_address: str | None = None
+    city: str | None = None
+    street: str | None = None
+    house: str | None = None
+    floor: str | None = None
+    apartment: str | None = None
     contact_name: str = Field(..., min_length=1, max_length=100)
     contact_phone: str = Field(..., min_length=5, max_length=30)
     payment_method: Literal["cash", "card", "qr"]
@@ -21,8 +27,12 @@ class OrderCreateIn(BaseModel):
     @model_validator(mode="after")
     def validate_fulfillment(self) -> "OrderCreateIn":
         if self.fulfillment_type == "delivery":
-            if not self.delivery_address or not self.delivery_address.strip():
+            canonical, _, _, _, _, _ = resolve_address(
+                self.delivery_address, self.city, self.street, self.house, self.floor, self.apartment
+            )
+            if not canonical:
                 raise ValueError("Адреса доставки обов'язкова для кур'єрської доставки")
+            self.delivery_address = canonical
         elif self.fulfillment_type == "pickup" and not self.location_id:
             raise ValueError("Локація обов'язкова для самовивозу")
         if self.payment_method == "qr" and self.fulfillment_type != "delivery":
@@ -78,6 +88,11 @@ class WebOrderCreateIn(BaseModel):
     location_id: int = 2
     fulfillment_type: Literal["delivery", "pickup"]
     delivery_address: str | None = None
+    city: str | None = None
+    street: str | None = None
+    house: str | None = None
+    floor: str | None = None
+    apartment: str | None = None
     contact_name: str = Field(..., min_length=1, max_length=100)
     contact_phone: str = Field(..., min_length=5, max_length=30)
     payment_method: Literal["cash", "card"]
@@ -89,10 +104,13 @@ class WebOrderCreateIn(BaseModel):
 
     @model_validator(mode="after")
     def validate_fulfillment(self) -> "WebOrderCreateIn":
-        if self.fulfillment_type == "delivery" and (
-            not self.delivery_address or not self.delivery_address.strip()
-        ):
-            raise ValueError("Адреса доставки обов'язкова для кур'єрської доставки")
+        if self.fulfillment_type == "delivery":
+            canonical, _, _, _, _, _ = resolve_address(
+                self.delivery_address, self.city, self.street, self.house, self.floor, self.apartment
+            )
+            if not canonical:
+                raise ValueError("Адреса доставки обов'язкова для кур'єрської доставки")
+            self.delivery_address = canonical
         return self
 
     @field_validator("contact_phone")

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { parseAddressString } from "./utils/address.ts";
 import {
   LOCATION_ID,
   fetchCategories,
@@ -132,6 +133,7 @@ export function App() {
           }).then((serverUser) => {
             if (serverUser) {
               setUserProfile((prev) => {
+                const parsedAddr = parseAddressString(serverUser.delivery_address);
                 const synced: UserProfile = {
                   ...(prev || savedUser),
                   name: serverUser.full_name || prev?.name || savedUser.name,
@@ -143,7 +145,9 @@ export function App() {
                     serverUser.is_phone_verified ||
                     Boolean(serverUser.telegram_id) ||
                     Boolean(prev?.telegram_id),
-                  street: prev?.street || serverUser.delivery_address || "",
+                  street: prev?.street || serverUser.street || parsedAddr.street,
+                  house: prev?.house || serverUser.house || parsedAddr.house,
+                  apartment: prev?.apartment || serverUser.apartment || parsedAddr.apartment,
                   additional_address: prev?.additional_address || serverUser.additional_address || "",
                   client_code: serverUser.client_code || prev?.client_code,
                   bonuses: serverUser.bonus_balance ?? prev?.bonuses ?? 50,
