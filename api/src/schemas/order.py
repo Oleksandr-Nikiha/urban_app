@@ -49,7 +49,7 @@ class OrderItemOptionOut(BaseModel):
 
 class OrderItemOut(BaseModel):
     id: int
-    variant_id: int | None
+    variant_id: int | None = None
     product_name: str
     variant_label: str
     unit_price: float
@@ -117,6 +117,7 @@ class OrderOut(BaseModel):
     bonus_earned: int = 0
     created_at: datetime
     source: str = "telegram"
+    tracking_token: str | None = None
     groups: list[OrderGroupOut] = []
 
 

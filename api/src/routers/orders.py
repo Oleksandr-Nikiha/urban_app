@@ -5,7 +5,7 @@ from typing import Any
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
-from src.auth.deps import get_current_user
+from src.auth.deps import get_current_user, get_optional_current_user
 from src.config import get_settings
 from src.db.connection import get_pool
 from src.middleware.rate_limiter import rate_limiter
@@ -72,17 +72,20 @@ async def _fetch_order_by_id(
 async def create_web_order(
     payload: WebOrderCreateIn,
     background_tasks: BackgroundTasks,
+    current_user: asyncpg.Record | None = Depends(get_optional_current_user),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """
-    Створює нове замовлення безпосередньо з публічного веб-сайту закладу.
-    Не вимагає авторизації Telegram від клієнта.
+    Створює нове замовлення безпосередньо з веб-сайту закладу.
+    Підтримує анонімне замовлення, а для використання бонусів вимагає авторизацію.
     Сповіщення персоналу надсилається в Telegram-чат із позначкою сайту.
     """
     settings = get_settings()
 
     async with pool.acquire() as conn:
-        order, customer_tg_id, notif_data = await OrderService.create_web_order(conn, payload)
+        order, customer_tg_id, notif_data = await OrderService.create_web_order(
+            conn, payload, authenticated_user=current_user
+        )
 
     background_tasks.add_task(send_order_to_manager, order.id, notif_data, settings)
     if customer_tg_id:
@@ -102,55 +105,110 @@ async def get_web_orders_history(
     phone: str | None = Query(None, description="Номер телефону клієнта"),
     telegram_id: int | None = Query(None, description="Telegram ID клієнта"),
     limit: int = Query(25, ge=1, le=50),
+    current_user: asyncpg.Record | None = Depends(get_optional_current_user),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """
-    Отримує історію замовлень для публічного сайту за номером телефону або telegram_id.
+    Отримує історію замовлень для сайту.
+    Вимагає авторизацію користувача або персонал для захисту історії від несанкціонованого доступу.
     """
-    clean_phone = phone.strip() if phone else None
-    if not clean_phone and not telegram_id:
-        return []
+    if not current_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Для перегляду історії замовлень потрібна авторизація",
+        )
 
-    norm_phone = clean_phone
-    if clean_phone:
-        from src.schemas.user import normalize_phone
-        try:
-            norm_phone = normalize_phone(clean_phone)
-        except Exception:
-            norm_phone = clean_phone
+    is_staff = (
+        current_user.get("role") in ("admin", "manager", "cashier", "waiter")
+        or "manager_id" in current_user
+    )
+
+    clean_phone = phone.strip() if phone else None
+    if not is_staff:
+        user_phone = current_user.get("phone")
+        user_tg = current_user.get("telegram_id")
+        if telegram_id and user_tg and telegram_id != user_tg:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Доступ до історії замовлень іншого користувача заборонено",
+            )
+        if clean_phone and user_phone:
+            from src.schemas.user import normalize_phone
+
+            try:
+                p1 = normalize_phone(clean_phone)
+                p2 = normalize_phone(user_phone)
+            except Exception:
+                p1 = clean_phone
+                p2 = user_phone
+            if p1 != p2 and not (user_tg and telegram_id == user_tg):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Доступ до історії замовлень іншого користувача заборонено",
+                )
+        clean_phone = clean_phone or user_phone
+        telegram_id = telegram_id or user_tg
 
     async with pool.acquire() as conn:
-        order_rows = await conn.fetch(
-            """
-            SELECT id, telegram_id, status, fulfillment_type, delivery_address,
-                   contact_name, contact_phone, payment_method, scheduled_time,
-                   comment, total_price, bonus_spent, bonus_earned, created_at, COALESCE(source, 'web') AS source
-            FROM orders
-            WHERE ($1::text IS NOT NULL AND (contact_phone = $1 OR contact_phone = $2))
-               OR ($3::bigint IS NOT NULL AND telegram_id = $3)
-            ORDER BY id DESC
-            LIMIT $4
-            """,
-            clean_phone,
-            norm_phone,
-            telegram_id,
-            limit,
+        return await OrderService.fetch_web_orders_history(
+            conn=conn,
+            phone=clean_phone,
+            telegram_id=telegram_id,
+            limit=limit,
         )
-        return await OrderService.fetch_orders_batch(conn, order_rows)
 
 
 @router.get("/web/{order_id}", response_model=OrderOut)
 async def get_web_order_by_id(
     order_id: int,
+    token: str | None = Query(None, description="Токен безпечного відстеження замовлення"),
+    current_user: asyncpg.Record | None = Depends(get_optional_current_user),
+    settings=Depends(get_settings),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """
-    Отримує публічний статус замовлення за його ID (для відстеження на сайті).
+    Отримує статус замовлення за його ID.
+    Захищає конфіденційні дані (IDOR) перевіркою tracking_token або автентифікації власника.
     """
     async with pool.acquire() as conn:
         order = await OrderService.fetch_order_by_id(conn, order_id)
         if not order:
             raise HTTPException(status_code=404, detail="Замовлення не знайдено")
+
+        from src.auth.admin_token import (
+            create_order_tracking_token,
+            verify_order_tracking_token,
+        )
+        from src.auth.deps import _get_fallback_tokens
+
+        # 1. Перевірка підписаного токена відстеження
+        is_token_valid = False
+        if token:
+            fallback = _get_fallback_tokens(settings)
+            is_token_valid = verify_order_tracking_token(
+                order_id, token, settings.bot_token, fallback
+            )
+
+        # 2. Перевірка авторизованого сеансу (власник або персонал)
+        is_owner_or_staff = False
+        if current_user:
+            is_staff = (
+                current_user.get("role") in ("admin", "manager", "cashier", "waiter")
+                or "manager_id" in current_user
+            )
+            is_owner = (
+                (current_user.get("telegram_id") and current_user.get("telegram_id") == order.telegram_id)
+                or (current_user.get("phone") and current_user.get("phone") == order.contact_phone)
+            )
+            is_owner_or_staff = is_staff or is_owner
+
+        if not (is_token_valid or is_owner_or_staff):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Доступ до деталей замовлення заборонено. Потрібна авторизація або дійсний токен відстеження.",
+            )
+
+        order.tracking_token = create_order_tracking_token(order.id, settings.bot_token)
         return order
 
 
@@ -197,21 +255,8 @@ async def get_user_orders(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Отримує історію замовлень поточного користувача."""
-    telegram_id = user["telegram_id"]
-
     async with pool.acquire() as conn:
-        order_rows = await conn.fetch(
-            """
-            SELECT id, telegram_id, status, fulfillment_type, delivery_address,
-                   contact_name, contact_phone, payment_method, scheduled_time,
-                   comment, total_price, bonus_spent, bonus_earned, created_at, COALESCE(source, 'telegram') AS source
-            FROM orders
-            WHERE telegram_id = $1
-            ORDER BY id DESC
-            """,
-            telegram_id,
-        )
-        return await OrderService.fetch_orders_batch(conn, order_rows)
+        return await OrderService.fetch_user_orders(conn, user["telegram_id"])
 
 
 @router.get("/{order_id}", response_model=OrderOut)

@@ -15,10 +15,77 @@ export interface UserProfile {
   client_code?: string;
   bonuses: number;
   isAuthenticated?: boolean;
+  auth_token?: string | null;
+}
+
+// --- Синхронізовані контракти API (api/src/schemas/user.py, auth.py, bonus.py) ---
+
+export interface UserOut {
+  id: number;
+  telegram_id: number | null;
+  full_name: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  phone: string;
+  is_phone_verified: boolean;
+  delivery_address: string | null;
+  additional_address?: string | null;
+  client_code?: string | null;
+  bonus_balance: number;
+  bot_username?: string | null;
+  auth_token?: string | null;
+}
+
+export interface TelegramWidgetAuthPayload {
+  id: number;
+  first_name?: string | null;
+  last_name?: string | null;
+  username?: string | null;
+  photo_url?: string | null;
+  auth_date: number;
+  hash: string;
+}
+
+export interface PhoneLoginPayload {
+  phone: string;
+  full_name?: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  telegram_id?: number | null;
+}
+
+export interface WebProfileUpdatePayload {
+  telegram_id?: number | null;
+  phone?: string | null;
+  full_name?: string | null;
+  delivery_address?: string | null;
+  additional_address?: string | null;
+  bonus_balance?: number | null;
+}
+
+export interface BonusTransaction {
+  id: number;
+  user_id: number;
+  order_id: number | null;
+  amount: number;
+  balance_after: number;
+  transaction_type: string;
+  description: string | null;
+  created_at: string;
 }
 
 export const USER_PROFILE_STORAGE_KEY = "urban_user_profile_v1";
 export const LEGACY_PROFILE_STORAGE_KEY = "doma_user_profile_v1";
+export const CUSTOMER_STORAGE_KEY = "urban_customer_details_v1";
+export const ORDERS_HISTORY_STORAGE_KEY = "urban_orders_history";
+
+export interface SavedCustomer {
+  name: string;
+  phone: string;
+  street: string;
+  house: string;
+  apartment: string;
+}
 
 export function isUserAuthenticated(profile: UserProfile | null | undefined): boolean {
   if (!profile) return false;
@@ -65,6 +132,7 @@ export function saveSharedProfile(profile: UserProfile): void {
     localStorage.setItem(USER_PROFILE_STORAGE_KEY, JSON.stringify(profile));
     if (profile.phone) setSharedCookie("urban_auth_phone", profile.phone);
     if (profile.telegram_id) setSharedCookie("urban_auth_tg", String(profile.telegram_id));
+    if (profile.auth_token) setSharedCookie("urban_auth_token", profile.auth_token);
   } catch {}
 }
 
@@ -74,5 +142,26 @@ export function clearSharedProfile(): void {
     localStorage.removeItem(LEGACY_PROFILE_STORAGE_KEY);
     deleteSharedCookie("urban_auth_phone");
     deleteSharedCookie("urban_auth_tg");
+    deleteSharedCookie("urban_auth_token");
   } catch {}
+}
+
+export function getAuthToken(): string | null {
+  try {
+    const raw =
+      localStorage.getItem(USER_PROFILE_STORAGE_KEY) ||
+      localStorage.getItem(LEGACY_PROFILE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && parsed.auth_token) {
+        return parsed.auth_token;
+      }
+    }
+  } catch {}
+  return getSharedCookie("urban_auth_token");
+}
+
+export function getAuthHeaders(): Record<string, string> {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }

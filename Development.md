@@ -11,14 +11,99 @@ UX замовлення у **Telegram Mini App**, залишивши бота д
 
 ---
 
-## Поточний стан (оновлено 2026-10-23)
+## Поточний стан (оновлено 2026-10-27)
 
-**MVP, Фази 2–3, 5–7 реалізовані: впроваджено POS-портал для персоналу/офіціантів (`web-pos`), систему знижок, керування столиками закладу, касові зміни (X/Z-звіти), єдиний сервіс лояльності Urban Club, безпечне керування клієнтами (`ON DELETE SET NULL`), преміальний темний редизайн (Dark Mode) та безшовний ScrollSpy-каталог.**
-Бекенд, бот, інфраструктура, усі екрани Mini App, сайти закладів (`web-shop` з брендами `pizza` і `croissants`, раніше `web-pizza`/`web-croissants`), портал `web-group` та POS-термінал (`web-pos`)
+**MVP, Фази 2–3, 5–7 реалізовані: проведено рефакторинг API та сервісного шару (Clean/Layered Architecture, CatalogService, CartService, UserService, LocationService, WebAuthService), впроваджено POS-портал для персоналу/офіціантів (`web-pos`), систему знижок, керування столиками закладу, касові зміни (X/Z-звіти), єдиний сервіс лояльності Urban Club, безпечне керування клієнтами (`ON DELETE SET NULL`), преміальний темний редизайн (Dark Mode) та безшовний ScrollSpy-каталог.**
+Бекенд, бот, інфраструктура, усі екрани Mini App, сайти закладів (`web-shop` з брендами `pizza` і `croissants`), портал `web-group` та POS-термінал (`web-pos`)
 (включно з мультилокаційним кошиком, чекаутом, історією замовлень, верифікацією, єдиним кабінетом, балами лояльності,
 модульною адмін-панеллю, бізнес-аналітикою, маркетинговими розсилками, кешуванням у Redis та оптимізованими Docker-лімітами) працюють стабільно.
 
 **Готово:**
+
+- **Почерговий рефакторинг фронтенд-модулів та ліквідація дублювання сайтів (2026-10-27):**
+  - **Крок 1. Очищення Frontend (Telegram Mini App):**
+    - Видалено 15 застарілих admin-ключів із `frontend/src/api/queries/keys.ts`, що залишилися після винесення адмінки в окремий сервіс `web-admin` (збережено лише `adminMe` для `AdminStaffBanner`).
+    - Централізовано ключ `keys.bonusHistory` у `auth.ts`.
+    - Додано автоматичну реактивну підписку на події гостьового кошика (`GUEST_CART_EVENT`, `storage`) у `useCart` для миттєвої синхронізації бейджа кошика без зайвих запитів.
+    - Очищено `frontend/src/api/client.ts` від рудиментного `api.upload`.
+  - **Крок 2. Видалення мертвого коду в Web Admin (`web-admin`):**
+    - Видалено понад 700 рядків клієнтського коду, що перекочував при екстракції: `src/store/guestCart.ts`, `src/api/queries/cart.ts` та клієнтські мутації замовлень `src/api/queries/orders.ts`.
+    - Видалено неактуальний клієнтський `auth.ts` (адмінка використовує `adminOperations.ts` та прямий вхід через `/api/admin/auth`).
+    - Очищено `queries.ts` та `keys.ts` від рудиментних сутностей кошика.
+  - **Крок 3. Ревізія Web POS (`web-pos`):**
+    - Перевірено та підтверджено модульну архітектуру терміналу: ізольовані компоненти карток, чека, розрахунку квот безкоштовних опцій та зміни касира.
+  - **Крок 4. Усунення дублювання коду сайтів (`web-shared`):**
+    - Створено централізований репозиторій спільного коду `web-shared/`: спільні типи (`catalog.ts`, `cart.ts`, `order.ts`, `user.ts`), утиліти (`phone.ts`, `bonus.ts`, `productOptions.ts`), хуки (`useModalBehavior.ts`, `useScrollSpy.ts`), API лояльності (`bonuses.ts`), спільні вкладки кабінету (`TelegramLoginWidget`, `OrdersHistoryTab`, `LoyaltyBonusTab`) та `UserAvatar`.
+    - Повністю уніфіковано та винесено в `web-shared` весь модуль кабінету клієнта: `UserCabinetModal.tsx`, `PhoneAuthView.tsx`, `ProfileSettingsTab.tsx` з параметризацією бренду (`brandTitle`, `locationSubtitle`, `cartEmoji`) та бота для верифікації (`VITE_TELEGRAM_BOT_USERNAME`).
+    - Уніфіковано `CartContext.tsx` завдяки параметризованому `storageKey`.
+    - Впроваджено CSS-змінну `--brand-primary` для гнучкої тематизації аватарів, кнопок та полів під бренди закладів (`#D34528` Pizza, `#E69A38` Croissants, `#F59E0B` Group).
+    - Створено автоматичний синхронізатор `scripts/sync_web_shared.py` (з режимом `--check`) та інтегровано його у загальний валідатор `scripts/check_frontend_contracts.py`.
+  - **Верифікація:** Успішна збірка всіх 6 контейнерів (`frontend`, `web-admin`, `web-pos`, `web-pizza`, `web-croissants`, `web-group`), 178/178 автотестів бекенду пройдено на 100%.
+
+- **Спільні типи та контракти фронтенду (Синхронізація TypeScript-інтерфейсів із бекендом, 2026-10-27):**
+  - **Синхронізація моделей даних з Pydantic v2:**
+    - Уніфіковано типи `ProductVariant.weight`: виправлено тип з `number | null` на `string | null` у `web-croissants`, `web-pizza`, `web-group` відповідно до схеми бекенду `ProductVariantOut.weight: str | None` та формату бази даних (текстові значення ваги/розміру на кшталт `"25 см / 550 г"`).
+    - Оновлено рендеринг ваги у `ProductModal.tsx` та `CartDrawer.tsx` із захистом від подвійного суфіксу (`"25 см / 550 г г"`).
+    - Додано обов'язкове поле `location_name: string` до `Category` у всіх веб-сайтах.
+    - Додано підтримку мультиселекту модифікаторів (`qty?: number`) у `web-group/src/types/cart.ts` (`SelectedOptionWithGroup`).
+  - **Контракти авторизації та користувача:**
+    - Уніфіковано `User.telegram_id` як `number | null` (раніше `number`), що коректно підтримує гостей, POS-клієнтів та веб-профілі.
+    - Розширено `RegisterPayload` полями `first_name` та `last_name` відповідно до `RegisterIn`.
+    - Додано типізовані інтерфейси `UserOut`, `TelegramWidgetAuthPayload`, `PhoneLoginPayload`, `WebProfileUpdatePayload` та `BonusTransaction` у `types/user.ts` сайтів.
+  - **Контракти замовлень та повтору замовлення:**
+    - Розширено `OrderCreatePayload` та `WebOrderCreatePayload` підтримкою бонусних полів `bonus_spent`, `bonus_to_spend` та опціонального `source`.
+    - Синхронізовано `Order` / `OrderOut` полями `source: string` та nullable `telegram_id`.
+    - Додано інтерфейси `RepeatOrderPayload` та `RepeatOrderResponse` у веб-сайти.
+  - **Типізація POS-терміналу (`web-pos`):**
+    - Централізовано та експортовано контракти POS API у `web-pos/src/types/index.ts`: `PosPinAuthPayload`, `PosAuthResponse`, `PosCustomerLookupResponse`, `PosCustomerRegisterPayload`, `PosCustomerRegisterResponse`, `PosOrderItemPayload`, `CreateOrderPayload` (`PosOrderCreatePayload`), `PosAddItemsPayload`, `PosCloseTablePayload`, `PosOrderCancelPayload`, `PosShiftOpenPayload`, `PosCashOperationPayload`, `PosShiftClosePayload`.
+    - Очищено `web-pos/src/api/client.ts` від анонімних інлайн-типів.
+  - **Адмін-панель та TMA:**
+    - Додано поля `table_number?: number | null` та `staff_name?: string | null` в `AdminOrderListItem` та `AdminOrderDetail` у `frontend/src/api/types.ts`.
+    - Позначено застаріле Directus-поле `image` як `@deprecated` на користь `image_url`.
+    - Повністю синхронізовано `frontend/src/api/types.ts` та `web-admin/src/api/types.ts`.
+  - **Автоматизований контроль контрактів:**
+    - Створено валідатор `scripts/check_frontend_contracts.py` для перевірки дотримання спільних контрактів в усіх 6 модулях.
+  - **Верифікація:** успішна компіляція TypeScript (`tsc --noEmit`) та Vite build усіх 6 додатків (`frontend`, `web-admin`, `web-croissants`, `web-pizza`, `web-group`, `web-pos`), 178/178 автотестів бекенду пройдено (100% green).
+
+- **Рефакторинг БД, оптимізація індексів та чистка старих полів (Міграція 0026, 2026-10-27):**
+  - **Очищення надлишкових та дублюючих префіксних індексів:**
+    - Видалено 7 надлишкових індексів: `idx_orders_telegram_id` (дублікат префіксу `idx_orders_telegram_id_id_desc`), `idx_categories_location` (покривається `idx_categories_listing`), `idx_products_category` (покривається `idx_products_listing`), `idx_variants_product` (покривається `idx_variants_product_sort`), `idx_size_preset_items_preset` (покривається `uq_size_preset_items_preset_label`), `idx_cart_items_cart` (покривається унікальним індексом кошика), `idx_delivery_addresses_city_active` (застарілий на користь функціонального `idx_delivery_addresses_lower_city_active`).
+  - **Видалення застарілих полів (Legacy Cleanup):**
+    - Видалено мертве поле `products.image` (UUID) та його індекс `idx_products_image`, що залишилися від видаленого Directus CMS (100% NULL, вся система використовує `image_url` зі стисненими WebP).
+    - Очищено роутери адмінки (`products.py`) від рудиментних приведень `image::text` та оптимізовано маппінг `image` -> `image_url`.
+  - **Нові цільові індекси для прискорення запитів:**
+    - `idx_orders_status_id_desc` (`orders(status, id DESC)`): прискорює адмін-панель та POS при фільтрації замовлень за статусом зі зворотним сортуванням.
+    - `idx_order_groups_loc_order_desc` (`order_groups(location_id, order_id DESC)`): прискорює отримання останніх замовлень закладу в POS та адмінці.
+    - `idx_pos_shifts_opened_by` та `idx_pos_shifts_closed_by` на `pos_shifts`: індекси для foreign keys `managers(id)`.
+    - `idx_pos_cash_ops_location_id` на `pos_cash_operations`: індекс для foreign key `locations(id)`.
+    - `idx_managers_active_pin` на `managers`: частковий індекс для миттєвої авторизації персоналу за PIN-кодом на POS.
+  - **Аудит SQL-запитів:**
+    - Оптимізовано ендпоінт останніх замовлень POS (`GET /api/pos/orders`): усунено важкий корельований підзапит `string_agg` для кожного чека; формування текстового підсумку перенесено на вже вивантажені пакетні позиції чека в пам'яті.
+  - **Верифікація:** міграцію `0026_db_optimization_and_cleanup.sql` успішно застосовано, 178/178 автотестів пройдено (100% green), linter Ruff 0 зауважень, healthcheck API та контейнер `urban_app-api-1` у статусі Up.
+
+- **Рефакторинг API & Сервісного шару FastAPI (Clean / Layered Architecture, 2026-10-27):**
+  - **Розділення роутерів та бізнес-сервісів:**
+    - `CatalogService` (`src/services/catalog_service.py`): винесено SQL-запити, збирання модифікаторів та керування Redis-кешем для категорій, страв та карток товарів.
+    - `CartService` (`src/services/cart_service.py`): інкапсульовано всю логіку кошика, перевірку квот обов'язкових та безкоштовних опцій, злиття однакових позицій, пропорційне масштабування та очищення.
+    - `UserService` (`src/services/user_service.py`): централізовано реєстрацію за Telegram initData, верифікацію телефонів, оновлення профілю та історію нарахування бонусів.
+    - `LocationService` та `DeliveryAddressService` (`src/services/location_service.py`): перенесено роботу з локаціями та активними адресами/містами доставки.
+    - `WebAuthService` (`src/services/web_auth_service.py`): інкапсульовано авторизацію через Telegram Login Widget та вхід за номером телефону.
+  - **Усунення інвертованих залежностей:** сервіси замовлень (`order_queries.py`, `order_service.py`, `web_order_service.py`) більше не імпортують з шару роутерів (`src.routers.cart`), усі спільні утиліти беруться з `src.services.cart_helpers` та `src.services.cart_service`.
+  - **Pydantic v2 схеми та типізація:** винесено схеми авторизації в окремий модуль `src/schemas/auth.py`, виправлено дефолтні значення для необов'язкових полів у `catalog.py`, `order.py`, `pos.py`.
+  - **Тестування:** додано тестовий набір `api/tests/test_layered_services.py`, загальна кількість успішних автотестів досягла 178/178 (100% passed).
+
+
+- **Єдина логіка модифікаторів та безкоштовних опцій у всіх каналах (2026-10-25):**
+  - **Уніфікований модуль розрахунку опцій (`@/utils/productOptions.ts`):** створено та синхронізовано єдиний модуль розрахунку для всіх 5 сервісів (`web-pizza`, `web-croissants`, `web-pos`, `frontend`, `web-admin`).
+  - **Автовибір за замовчуванням (Default selection):**
+    - Для фіксованих складів страв (`isFixedGroup`, `min_select >= items.length && max_select <= items.length`) автоматично обираються всі позиції.
+    - Для груп із `free_count > 0` та 1 опцією (васабі, імбир, соєвий соус тощо) автоматично підставляється включена безкоштовна кількість.
+    - Для груп обов'язкового одиничного вибору (`min_select == 1 && max_select == 1`) автоматично підставляється перша позиція замовлення.
+  - **Справедлива безкоштовна квота (`free_count`):** у кожній групі обрані одиниці сортуються за спаданням ціни; перші `free_count` одиниць надаються клієнту безкоштовно (0 ₴), платними стають лише додаткові понад ліміт.
+  - **Відображення цін у реальному часі:** покриті квотою або безкоштовні опції чітко маркуються бейджами `Безкоштовно` / `0 ₴ (включено)` замість хибних цін на кшталт `+25 ₴`.
+  - **Валідація та захист кошика:** перед додаванням страви обов'язково перевіряється дотримання `min_select` / `max_select` для кожної групи модифікаторів із підсвічуванням незаповнених груп.
+  - **Синхронізація мультиплікації кількості (`qty`):** при замовленні декількох однакових страв з опціями чекаути сайтів (`web-pizza`, `web-croissants`) коректно передають масив опцій, помножений на кількість товару, бекенд `web_order_service.py` агрегує їх у сумарні `qty` в `order_item_options`, а POS (`pos.py`) коректно зберігає сумарний `qty = c["qty"] * it.qty`.
+  - **Збірки та тести:** усі клієнтські фронтенди (`frontend`, `web-pizza`, `web-croissants`, `web-pos`, `web-admin`) зібрано без помилок, 167/167 автотестів бекенду пройдено на 100%.
 
 - **Автономний сервіс адмін-панелі (`web-admin`, 2026-10-25):**
   - Винесено повну панель адміністратора з клієнтського Mini App (`frontend/`) в окремий сервіс `web-admin/` (React 19, Tailwind CSS v4, Vite, порт 5178).
@@ -28,6 +113,13 @@ UX замовлення у **Telegram Mini App**, залишивши бота д
   - Інтегровано у `docker-compose.dev.yml` (порт 5178), `docker-compose.yml` (порт 8086), окремий Caddyfile для продакшн-образу.
   - **Коректне джерело замовлень:** замовлення з POS-терміналу тепер чітко позначаються бейджем `🏛️ Заклад` із номером столика та іменем офіціанта замість хибного Telegram (`OrderSourceBadge`, розширено схеми `AdminOrderListItemOut`/`AdminOrderDetailOut`).
   - **Двоконтурне автостискання фотографій:** клієнтська оптимізація через HTML5 Canvas WebP (зменшення 15 МБ фото зі смартфонів до ~150 КБ за <100мс перед відправкою) + серверне стискання через Pillow до 1200x1200px Retina WebP (quality 84, method 6, ліміт 25 МБ, підтримка HEIC/HEIF) + універсальна роздача медіа через хостовий Caddy для Telegram WebView та вебу.
+
+- **Стандартизація телефонів та реєстрація клієнтів у POS (`web-pos`, 2026-10-25):**
+  - **Необовʼязковий номер телефону:** введення телефону при оформленні замовлення в POS є повністю опціональним. Замовлення без номера фіксуються без створення зайвих записів у базі.
+  - **Відсутність нав'язливої автореєстрації:** фонову автореєстрацію вимкнено — клієнтом системи лояльності можна стати лише зареєструвавшись власноруч (через Telegram Mini App / сайт) або через реєстрацію менеджером у POS.
+  - **Стандартизація номерів:** будь-які номери телефонів незалежно від формату вводу (`0XXXXXXXXX`, `80XXXXXXXXX`, `380XXXXXXXXX`, `+38 (0XX) XXX-XX-XX` тощо) автоматично приводяться до E.164 (`+380XXXXXXXXX`).
+  - **Швидка реєстрація менеджером:** у `web-pos` (кошик та розрахунок столу) додано кнопку `+ Гість` та модальне вікно `RegisterCustomerModal` з підтягуванням введеного номера, вибором імені, нарахуванням 50 вітальних бонусів та миттєвим застосуванням до поточного чека.
+  - **Автотести:** 167/167 тестів пройдено успішно (`api/tests/test_pos_customer_registration.py`).
 
 - **POS-портал для закладів (`web-pos`, Фаза 7, 2026-10-22/23):**
   - Окремий веб-застосунок робочого місця персоналу (Vite + React 19 + Tailwind CSS v4, порт 5177).
@@ -349,3 +441,28 @@ GET    /api/locations                                                     ← к
   - Вхід за номером телефону (OTP) або швидкий вхід через Telegram.
   - Збереження профілю, адрес доставки та історії веб-замовлень.
   - Автоматична інвалідація кешу через PostgreSQL `NOTIFY catalog_cache_invalidate` (міграція `0018`).
+
+**Фаза 7 — Комплексний рефакторинг фронтенд-екосистеми та усунення дублювання коду (web-shared) (реалізовано):**
+
+- **Очищення та оптимізація TMA-фронтенду (`frontend/`):**
+  - Видалено 15 застарілих ключів адмінки в `src/api/queries/keys.ts`, залишених після виділення окремої веб-адмінки (залишено тільки клієнтські ключі).
+  - Централізовано `keys.bonusHistory` у `keys.ts` та запитах авторизації.
+  - Додано реактивну синхронізацію бейджа кошика через підписку на `GUEST_CART_EVENT` та зміни у `storage` у хуку `useCart`.
+  - Видалено невикористовуваний метод завантаження файлів `api.upload` із клієнтського API.
+- **Глибоке очищення веб-адмінки (`web-admin/`):**
+  - Видалено понад 700 рядків мертвого клієнтського коду, скопійованого з Mini App: гостьовий кошик (`guestCart.ts`), непотрібні хуки кошика (`cart.ts`), клієнтські замовлення (`orders.ts`) та клієнтська авторизація (`auth.ts`).
+  - Очищено `web-admin/src/api/queries/keys.ts` та оптимізовано інвалідацію кешу операцій.
+- **Створення архітектури `web-shared/` як єдиного джерела правди:**
+  - Оскільки Docker Compose монтує кожен веб-додаток у власну директорію `/app`, розроблено синхронізаційний механізм `scripts/sync_web_shared.py` (із режимом верифікації `--check`), що гарантує 100% ідентичність спільного коду як на хості, так і всередині контейнерів.
+  - Інтегровано перевірку синхронізації у загальний чекер контрактів `scripts/check_frontend_contracts.py`.
+- **Повна уніфікація бізнес-модулів та модальних вікон у `web-shared`:**
+  - **Типи та утиліти:** спільні `types/catalog.ts`, `cart.ts`, `order.ts` (з `LAST_ORDER_STORAGE_KEY`), `user.ts`; утиліти валідації телефонів `phone.ts`, бонусів `bonus.ts`, розрахунку модифікаторів `productOptions.ts`.
+  - **Контекст та хуки:** уніфікований `CartContext.tsx` із параметризованим `storageKey`, `useModalBehavior.ts` (закриття по Esc / блокування скролу) та `useScrollSpy.ts`.
+  - **Особистий кабінет:** повний набір компонентів (`UserCabinetModal.tsx`, `PhoneAuthView.tsx`, `ProfileSettingsTab.tsx`, `LoyaltyBonusTab.tsx`, `OrdersHistoryTab.tsx`, `TelegramLoginWidget.tsx`, `UserAvatar.tsx`).
+  - **Відстеження замовлень:** `OrderTimeline.tsx`, `OrderDetailsCard.tsx`, `OrderTrackingModal.tsx` із живим polling-оновленням кожні 12 сек.
+  - **Оформлення замовлень (чекаут):** `AddressFields.tsx`, `CustomerInfoFields.tsx`, `CheckoutModal.tsx`, `OrderSuccessModal.tsx` з підтримкою списання бонусів URBAN CLUB та збереження контактів.
+  - **Каталог та кошик:** `ProductModal.tsx` (вибір розмірів, платних та безкоштовних модифікаторів) та `CartDrawer.tsx` (виїзна панель кошика з інтерактивною шкалою безкоштовної доставки).
+- **Динамічна брендова типізація через CSS-змінні:**
+  - Замінено жорстко закодовані кольори на `var(--brand-primary)` (`#D34528` для Pizza, `#E69A38` для Croissants, `#F59E0B` для Group).
+  - Специфічні тексти (назви закладів, адреси самовивозу, телефони, графіки роботи) параметризовано через пропси компонентів із автоматичними fallback-значеннями.
+

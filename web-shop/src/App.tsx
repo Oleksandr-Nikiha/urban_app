@@ -147,6 +147,7 @@ export function App() {
                   additional_address: prev?.additional_address || serverUser.additional_address || "",
                   client_code: serverUser.client_code || prev?.client_code,
                   bonuses: serverUser.bonus_balance ?? prev?.bonuses ?? 50,
+                  auth_token: serverUser.auth_token || prev?.auth_token || savedUser.auth_token,
                 };
                 saveSharedProfile(synced);
                 if (synced.name) setUserName(synced.name);
@@ -436,6 +437,9 @@ export function App() {
         authReason={authReason}
         onAuthSuccess={handleAuthSuccess}
         onProfileUpdated={handleProfileUpdated}
+        brandTitle={brand.name}
+        locationSubtitle={`${brand.name} • м. ${brand.address.city}`}
+        cartEmoji={brand.emoji}
       />
 
       {/* Модалка відстеження замовлення наживо */}

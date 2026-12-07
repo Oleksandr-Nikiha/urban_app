@@ -1,7 +1,7 @@
 import type { DeliveryAddress } from "../../types/catalog.ts";
 import { brand, deliveryHours, fullAddress } from "../../brand/index.ts";
 
-interface AddressFieldsProps {
+export interface AddressFieldsProps {
   fulfillmentType: "delivery" | "pickup";
   street: string;
   setStreet: (v: string) => void;
@@ -10,6 +10,9 @@ interface AddressFieldsProps {
   apartment: string;
   setApartment: (v: string) => void;
   streetsList: DeliveryAddress[];
+  pickupAddress?: string;
+  pickupWorkingHours?: string;
+  deliveryWorkingHours?: string;
 }
 
 export function AddressFields({
@@ -21,16 +24,19 @@ export function AddressFields({
   apartment,
   setApartment,
   streetsList,
+  pickupAddress = `${fullAddress} (${brand.name})`,
+  pickupWorkingHours = `${brand.venueNoun.openPhrase} з ${brand.hours.opens} до ${brand.hours.closes}. ${brand.texts.pickupNote}`,
+  deliveryWorkingHours = `🛵 Доставка щодня: ${deliveryHours}`,
 }: AddressFieldsProps) {
   if (fulfillmentType === "pickup") {
     return (
-      <div className="p-4 rounded-2xl bg-secondary/20 border border-secondary-border/30 text-xs sm:text-sm text-[#F1F5F9] flex items-start gap-3">
+      <div className="p-4 rounded-2xl bg-accent/15 border border-accent/30 text-xs sm:text-sm text-[#F1F5F9] flex items-start gap-3">
         <span className="text-xl">📍</span>
         <div>
           <span className="font-bold text-white">Адреса для самовивозу:</span>
-          <div className="text-[#CBD5E1]">{fullAddress} ({brand.name})</div>
-          <div className="text-[11px] text-secondary-text-strong font-medium mt-0.5">
-            {brand.venueNoun.openPhrase} з {brand.hours.opens} до {brand.hours.closes}. {brand.texts.pickupNote}
+          <div className="text-[#CBD5E1]">{pickupAddress}</div>
+          <div className="text-[11px] text-accent font-medium mt-0.5">
+            {pickupWorkingHours}
           </div>
         </div>
       </div>
@@ -87,10 +93,9 @@ export function AddressFields({
         </div>
       </div>
       <div className="text-[11px] text-[#94A3B8] bg-[#121417] rounded-xl p-2.5 border border-white/10 flex items-center justify-between">
-        <span>🛵 Доставка щодня: {deliveryHours}</span>
-        <span className="font-bold text-accent-light">від {brand.freeDeliveryFrom} ₴ безкоштовно</span>
+        <span>{deliveryWorkingHours}</span>
+        <span className="font-bold text-accent">від {brand.freeDeliveryFrom} ₴ безкоштовно</span>
       </div>
     </div>
   );
 }
-

@@ -20,6 +20,8 @@
 
 :root {
   color-scheme: dark;
+  /* Спільні компоненти з web-shared читають саме --brand-primary */
+  --brand-primary: var(--brand-accent);
 }
 
 html {

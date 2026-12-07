@@ -1,4 +1,3 @@
-import { brand } from "../../brand/index.ts";
 import { useState } from "react";
 import type { OrderOut } from "../../types/order.ts";
 
@@ -59,7 +58,7 @@ export function OrdersHistoryTab({
   if (loading) {
     return (
       <div className="py-12 flex flex-col items-center justify-center space-y-3">
-        <div className="w-8 h-8 border-3 border-accent border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-3 border-[#D34528] border-t-transparent rounded-full animate-spin" />
         <p className="text-xs font-semibold text-[#94A3B8]">Завантажуємо історію замовлень...</p>
       </div>
     );
@@ -68,12 +67,12 @@ export function OrdersHistoryTab({
   if (orders.length === 0) {
     return (
       <div className="text-center py-10 px-4 space-y-3 bg-[#181B22] rounded-2xl border border-white/10">
-        <span className="text-4xl block">{brand.texts.badgeEmoji}</span>
+        <span className="text-4xl block">🍕🍣</span>
         <h4 className="font-display text-base font-bold text-white">
           У вас поки немає замовлень
         </h4>
         <p className="text-xs text-[#94A3B8] max-w-sm mx-auto leading-relaxed">
-          {brand.texts.emptyCart}, та оформіть перше замовлення!
+          Оберіть улюблену піцу, свіжі роли або бургер в нашому меню та оформіть перше замовлення!
         </p>
       </div>
     );
@@ -86,7 +85,7 @@ export function OrdersHistoryTab({
         <button
           type="button"
           onClick={onRefresh}
-          className="text-accent-light hover:underline font-bold flex items-center gap-1 cursor-pointer"
+          className="text-[#E2583E] hover:underline font-bold flex items-center gap-1 cursor-pointer"
         >
           <span>🔄</span>
           <span>Оновити список</span>
@@ -206,7 +205,7 @@ export function OrdersHistoryTab({
                     <button
                       type="button"
                       onClick={() => onRepeatOrder(order)}
-                      className="text-xs bg-accent hover:bg-accent-dark text-on-accent px-3 py-1.5 rounded-xl font-bold transition-all active:scale-95 cursor-pointer flex items-center gap-1 shadow-xs"
+                      className="text-xs bg-[#D34528] hover:bg-[#B8351B] text-white px-3 py-1.5 rounded-xl font-bold transition-all active:scale-95 cursor-pointer flex items-center gap-1 shadow-xs"
                     >
                       <span>🔁</span>
                       <span>Повторити</span>

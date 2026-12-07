@@ -3,7 +3,6 @@ from typing import Any
 import asyncpg
 from fastapi import HTTPException, status
 
-from src.routers.cart import options_cost
 from src.schemas.order import (
     OrderGroupOut,
     OrderItemOptionOut,
@@ -12,12 +11,14 @@ from src.schemas.order import (
     WebOrderCreateIn,
 )
 from src.services.bonus_service import BonusService
+from src.services.cart_helpers import options_cost
 from src.services.order_validation import validate_scheduled_time
 
 
 async def create_web_order(
     conn: asyncpg.Connection,
     payload: WebOrderCreateIn,
+    authenticated_user: asyncpg.Record | None = None,
 ) -> tuple[OrderOut, int | None, dict[str, Any]]:
     """
     Створює замовлення з веб-сайту закладу:
@@ -152,13 +153,20 @@ async def create_web_order(
             units = [float(o["price_delta"]) for o in g_opts]
             eff_free = g_opts[0]["free_count"] * it.qty
             extra_cost += options_cost(units, eff_free)
+
+            # Агрегуємо однакові опції (група, назва, дельта), підраховуючи сумарний qty
+            opt_counts: dict[tuple[str, str, float], int] = {}
             for o in g_opts:
+                key = (o["group_name"], o["option_name"], float(o["price_delta"]))
+                opt_counts[key] = opt_counts.get(key, 0) + 1
+
+            for (gname, oname, pdelta), count in opt_counts.items():
                 item_options.append(
                     {
-                        "option_group_name": o["group_name"],
-                        "name": o["option_name"],
-                        "price_delta": float(o["price_delta"]),
-                        "qty": 1,
+                        "option_group_name": gname,
+                        "name": oname,
+                        "price_delta": pdelta,
+                        "qty": count,
                     }
                 )
 
@@ -242,12 +250,23 @@ async def create_web_order(
             )
 
         actual_bonus_spent = 0
-        if payload.bonus_spent > 0 and user_row:
+        if payload.bonus_spent > 0:
+            if not user_row:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Користувача для списання бонусів не знайдено",
+                )
+            if not authenticated_user or authenticated_user["id"] != user_row["id"]:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Списання бонусів дозволено лише для авторизованого власника акаунта.",
+                )
+            bonus_to_spend = min(payload.bonus_spent, int(total_order_price))
             actual_bonus_spent = await BonusService.spend_bonuses(
                 conn=conn,
                 user_id=user_row["id"],
-                order_id=0, # updated after insert
-                bonus_to_spend=payload.bonus_spent,
+                order_id=0,  # оновлюється після створення замовлення
+                bonus_to_spend=bonus_to_spend,
             )
 
         order_row = await conn.fetchrow(
@@ -370,6 +389,16 @@ async def create_web_order(
         "telegram_id": customer_tg_id,
     }
 
+    from src.auth.admin_token import create_order_tracking_token
+    from src.config import get_settings
+
+    settings = get_settings()
+    tracking_tok = (
+        create_order_tracking_token(order_id, settings.bot_token)
+        if settings.bot_token
+        else None
+    )
+
     order_out = OrderOut(
         id=order_id,
         telegram_id=customer_tg_id,
@@ -386,6 +415,7 @@ async def create_web_order(
         bonus_earned=0,
         created_at=created_at,
         source=payload.source,
+        tracking_token=tracking_tok,
         groups=[
             OrderGroupOut(
                 id=order_group_id,

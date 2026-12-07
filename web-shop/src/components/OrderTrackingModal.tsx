@@ -1,20 +1,25 @@
 import { useEffect, useState } from "react";
 import { fetchWebOrder } from "../api/client.ts";
 import { useModalBehavior } from "../hooks/useModalBehavior.ts";
-import type { OrderOut } from "../types/order.ts";
+import { LAST_ORDER_STORAGE_KEY, type OrderOut } from "../types/order.ts";
+import { ORDERS_HISTORY_STORAGE_KEY } from "../types/user.ts";
 import { OrderDetailsCard } from "./tracking/OrderDetailsCard.tsx";
 import { OrderTimeline } from "./tracking/OrderTimeline.tsx";
 import { brand, fullAddress } from "../brand/index.ts";
 
-export const LAST_ORDER_STORAGE_KEY = "urban_last_order_id";
-export const ORDERS_HISTORY_STORAGE_KEY = "urban_orders_history";
+export { LAST_ORDER_STORAGE_KEY, ORDERS_HISTORY_STORAGE_KEY };
 
-interface OrderTrackingModalProps {
+export interface OrderTrackingModalProps {
   orderId: number | null;
   initialOrder?: OrderOut | null;
   isOpen: boolean;
   onClose: () => void;
   isNewlyCreated?: boolean;
+  brandTitle?: string;
+  brandPhone?: string;
+  pickupAddress?: string;
+  cookingDescription?: string;
+  deliveryDescription?: string;
 }
 
 export function OrderTrackingModal({
@@ -23,6 +28,11 @@ export function OrderTrackingModal({
   isOpen,
   onClose,
   isNewlyCreated = false,
+  brandTitle,
+  brandPhone,
+  pickupAddress,
+  cookingDescription,
+  deliveryDescription,
 }: OrderTrackingModalProps) {
   useModalBehavior({ isOpen, onClose });
 
@@ -161,6 +171,11 @@ export function OrderTrackingModal({
   if (!isOpen) return null;
 
   const isDelivery = order?.fulfillment_type === "delivery";
+  const resolvedBrandTitle = brandTitle || brand.name;
+  const resolvedBrandPhone = brandPhone || brand.phone.tel;
+  const resolvedPickupAddress = pickupAddress || fullAddress;
+  const resolvedCookingDesc = cookingDescription || brand.texts.orderCooking.desc;
+  const resolvedDeliveryDesc = deliveryDescription || brand.texts.orderDelivering;
 
   // Визначення кроку та опису статусу
   const getStepData = (status: string, isDeliv: boolean) => {
@@ -179,7 +194,7 @@ export function OrderTrackingModal({
         stepIndex: 4,
         isCompleted: true,
         title: isDeliv ? "Замовлення доставлено! 🎉" : "Замовлення видано! 🎉",
-        desc: `Дякуємо, що обираєте ${brand.name}! ${brand.texts.thanks}`,
+        desc: `Дякуємо, що обираєте ${resolvedBrandTitle}! Бажаємо смачного та чудового настрою!`,
         badge: "bg-emerald-950/40 text-emerald-300 border-emerald-500/30",
       };
     }
@@ -188,7 +203,7 @@ export function OrderTrackingModal({
       return {
         stepIndex: 3,
         title: "Кур'єр уже в дорозі 🛵💨",
-        desc: brand.texts.orderDelivering,
+        desc: resolvedDeliveryDesc,
         badge: "bg-amber-950/40 text-amber-300 border-amber-500/30",
       };
     }
@@ -200,8 +215,8 @@ export function OrderTrackingModal({
           ? "Спаковано та чекає кур'єра 🛍️"
           : "Замовлення готове до видачі! 🛍️",
         desc: isDeliv
-          ? brand.texts.orderReadyDelivery
-          : `Завітайте до ${brand.venueNoun.genitive}: ${fullAddress}.`,
+          ? "Страви свіжоприготовані та чекають передачі в доставку."
+          : `Завітайте до нашого закладу: ${resolvedPickupAddress}.`,
         badge: "bg-emerald-950/40 text-emerald-300 border-emerald-500/30",
       };
     }
@@ -209,8 +224,8 @@ export function OrderTrackingModal({
     if (status === "in_progress" || status === "cooking") {
       return {
         stepIndex: 2,
-        title: brand.texts.orderCooking.title,
-        desc: brand.texts.orderCooking.desc,
+        title: "Готується на кухні 👨‍🍳🔥",
+        desc: resolvedCookingDesc,
         badge: "bg-orange-950/40 text-orange-300 border-orange-500/30",
       };
     }
@@ -219,14 +234,14 @@ export function OrderTrackingModal({
       return {
         stepIndex: 1,
         title: "Замовлення підтверджено ✅",
-        desc: "Ми підтвердили деталі та вже плануємо приготування вашого замовлення.",
+        desc: "Заклад підтвердив деталі та готується до приготування страв своєчасно.",
         badge: "bg-sky-950/40 text-sky-300 border-sky-500/30",
       };
     }
 
     return {
       stepIndex: 0,
-      title: "Очікує підтвердження пекарні ⏳",
+      title: "Очікує підтвердження закладу ⏳",
       desc: "Замовлення надійшло до системи. Менеджер бере його в роботу.",
       badge: "bg-amber-950/40 text-amber-300 border-amber-500/30",
     };
@@ -268,7 +283,7 @@ export function OrderTrackingModal({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
       <div className="fixed inset-0" onClick={onClose} />
 
-      <div className="relative bg-[#14171E] rounded-t-3xl sm:rounded-3xl max-w-xl w-full max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-white/10 z-10 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200">
+      <div className="relative bg-[#14171E] rounded-t-3xl sm:rounded-3xl max-w-xl w-full max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border border-white/10 z-10 animate-in slide-in-from-bottom-8 sm:zoom-in-95 duration-200 text-[#F1F5F9]">
         {/* Хедер модалки */}
         <div className="shrink-0 p-4 sm:p-5 border-b border-white/10 flex items-center justify-between bg-[#181B22]">
           <div className="flex items-center gap-2.5">
@@ -314,7 +329,7 @@ export function OrderTrackingModal({
               <span className="text-2xl shrink-0">🎉</span>
               <div className="space-y-1">
                 <div className="font-bold text-sm sm:text-base text-emerald-200">
-                  Дякуємо! Замовлення успішно передано до пекарні
+                  Дякуємо! Замовлення успішно передано до закладу
                 </div>
                 <p className="text-emerald-400 text-xs leading-relaxed">
                   Кухня вже отримала сповіщення. Ви можете слідкувати за приготуванням та доставкою прямо на цій сторінці.
@@ -366,7 +381,7 @@ export function OrderTrackingModal({
               <OrderTimeline currentStepInfo={currentStepInfo} stepsList={stepsList} />
 
               {/* Деталізація замовлення */}
-              <OrderDetailsCard order={order} />
+              <OrderDetailsCard order={order} pickupAddress={resolvedPickupAddress} />
 
               {/* Швидкі дії */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -380,8 +395,8 @@ export function OrderTrackingModal({
                 </button>
 
                 <a
-                  href={`tel:${brand.phone.tel}`}
-                  className="w-full bg-accent hover:bg-accent-dark text-on-accent py-3 px-4 rounded-2xl font-bold text-xs sm:text-sm transition-all active:scale-98 flex items-center justify-center gap-2 shadow-lg shadow-accent/20 cursor-pointer"
+                  href={`tel:${resolvedBrandPhone}`}
+                  className="w-full bg-accent hover:opacity-90 text-on-accent py-3 px-4 rounded-2xl font-bold text-xs sm:text-sm transition-all active:scale-98 flex items-center justify-center gap-2 shadow-lg shadow-accent/20 cursor-pointer"
                 >
                   <span>📞</span>
                   <span>Подзвонити в заклад</span>

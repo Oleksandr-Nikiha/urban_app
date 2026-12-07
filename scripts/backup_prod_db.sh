@@ -28,15 +28,22 @@ POSTGRES_USER=$(grep -E '^POSTGRES_USER=' .env | cut -d= -f2- | tr -d '"' | tr -
 POSTGRES_USER=${POSTGRES_USER:-urban_user}
 POSTGRES_DB=$(grep -E '^POSTGRES_DB=' .env | cut -d= -f2- | tr -d '"' | tr -d "'" || echo "urban_app_db")
 POSTGRES_DB=${POSTGRES_DB:-urban_app_db}
+DATABASE_URL=$(grep -E '^DATABASE_URL=' .env | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
 
-echo "$(date '+%Y-%m-%d %H:%M:%S') [INFO] Початок бекапу бази даних $POSTGRES_DB..."
+echo "$(date '+%Y-%m-%d %H:%M:%S') [INFO] Початок бекапу бази даних..."
 
-if ! docker compose -f docker-compose.yml exec -T postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1; then
-    echo "$(date '+%Y-%m-%d %H:%M:%S') [ERROR] Контейнер postgres недоступний!"
+if docker compose -f docker-compose.yml exec -T postgres pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1; then
+    docker compose -f docker-compose.yml exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-privileges | gzip > "$BACKUP_FILE"
+elif [ -n "$DATABASE_URL" ] && command -v pg_dump >/dev/null 2>&1; then
+    if ! pg_dump "$DATABASE_URL" --no-owner --no-privileges | gzip > "$BACKUP_FILE"; then
+        rm -f "$BACKUP_FILE"
+        echo "$(date '+%Y-%m-%d %H:%M:%S') [ERROR] Помилка pg_dump для зовнішньої БД!"
+        exit 1
+    fi
+else
+    echo "$(date '+%Y-%m-%d %H:%M:%S') [ERROR] Контейнер postgres недоступний і відсутній DATABASE_URL/pg_dump!"
     exit 1
 fi
-
-docker compose -f docker-compose.yml exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-privileges | gzip > "$BACKUP_FILE"
 
 FILE_SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
 echo "$(date '+%Y-%m-%d %H:%M:%S') [INFO] Бекап успішно збережено: $BACKUP_FILE ($FILE_SIZE)"

@@ -6,8 +6,10 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import asyncpg
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.responses import JSONResponse
 from starlette.staticfiles import StaticFiles
 
 from src.config import get_settings
@@ -26,6 +28,7 @@ from src.routers import (
     web_auth,
 )
 from src.services.cache import invalidate_catalog_cache
+from src.services.error_notifier import notify_server_error
 
 mimetypes.add_type("image/webp", ".webp")
 
@@ -108,7 +111,50 @@ async def lifespan(app: FastAPI):
     await disconnect_db()
 
 
-app = FastAPI(title=f"{get_settings().brand_name} API", lifespan=lifespan)
+_settings = get_settings()
+
+app = FastAPI(
+    title=f"{_settings.brand_name} API",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url="/api/openapi.json" if _settings.api_debug else None,
+    servers=[
+        {"url": "/urban-bites", "description": "Reverse Proxy (/urban-bites)"},
+        {"url": "", "description": "Direct / Local"},
+    ],
+    lifespan=lifespan,
+)
+
+
+@app.get("/api/docs", include_in_schema=False)
+@app.get("/docs", include_in_schema=False)
+async def swagger_ui_html(settings=Depends(get_settings)):
+    if not settings.api_debug:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return get_swagger_ui_html(
+        openapi_url="/api/openapi.json",
+        title=f"{app.title} - Swagger UI",
+        swagger_favicon_url="https://fastapi.tiangolo.com/img/favicon.png",
+    )
+
+
+@app.get("/api/redoc", include_in_schema=False)
+@app.get("/redoc", include_in_schema=False)
+async def redoc_html(settings=Depends(get_settings)):
+    if not settings.api_debug:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return get_redoc_html(
+        openapi_url="/api/openapi.json",
+        title=f"{app.title} - ReDoc",
+        redoc_favicon_url="https://fastapi.tiangolo.com/img/favicon.png",
+    )
+
+
+@app.get("/openapi.json", include_in_schema=False)
+async def openapi_direct(settings=Depends(get_settings)):
+    if not settings.api_debug:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    return JSONResponse(app.openapi())
 
 
 # Mini App віддається з іншого origin, ніж API (у dev — Vite на :5173,
@@ -150,6 +196,20 @@ async def auto_invalidate_catalog_cache_middleware(request: Request, call_next):
     return response
 
 
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """Глобальний обробник непередбачуваних критичних збоїв: логування та алерт у Telegram."""
+    logger.exception("🚨 Необроблена помилка сервера при запиті %s %s: %s", request.method, request.url.path, exc)
+    try:
+        asyncio.create_task(notify_server_error(request, exc))
+    except Exception as notify_err:
+        logger.warning("Не вдалося створити таску сповіщення про помилку: %s", notify_err)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Внутрішня помилка сервера. Адміністраторів сповіщено."},
+    )
+
+
 app.include_router(catalog.router)
 app.include_router(users.router)
 app.include_router(web_auth.router)
@@ -169,6 +229,8 @@ class CachedStaticFiles(StaticFiles):
         response = await super().get_response(path, scope)
         if response.status_code == 200:
             response.headers["Cache-Control"] = "public, max-age=2592000, immutable"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         return response
 
 

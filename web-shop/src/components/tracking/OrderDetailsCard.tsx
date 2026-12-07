@@ -1,12 +1,15 @@
 import type { OrderOut } from "../../types/order.ts";
 import { brand } from "../../brand/index.ts";
 
-interface OrderDetailsCardProps {
+export interface OrderDetailsCardProps {
   order: OrderOut;
+  pickupAddress?: string;
 }
 
-export function OrderDetailsCard({ order }: OrderDetailsCardProps) {
+export function OrderDetailsCard({ order, pickupAddress }: OrderDetailsCardProps) {
   const isDelivery = order.fulfillment_type === "delivery";
+  const defaultPickupAddress = brand.address.street;
+  const resolvedPickupAddress = pickupAddress || defaultPickupAddress;
 
   return (
     <div className="space-y-4">
@@ -20,7 +23,10 @@ export function OrderDetailsCard({ order }: OrderDetailsCardProps) {
           <span className="text-[#94A3B8] shrink-0">Отримувач:</span>
           <span className="font-bold text-[#F1F5F9] text-right">
             {order.contact_name} •{" "}
-            <a href={`tel:${order.contact_phone}`} className="hover:underline text-accent">
+            <a
+              href={`tel:${order.contact_phone}`}
+              className="hover:underline text-accent"
+            >
               {order.contact_phone}
             </a>
           </span>
@@ -35,7 +41,7 @@ export function OrderDetailsCard({ order }: OrderDetailsCardProps) {
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-accent bg-accent/10 px-2 py-0.5 rounded-md border border-accent/30">
-                🛍️ Самовивіз: {brand.address.street}
+                🛍️ Самовивіз: {resolvedPickupAddress}
               </span>
             )}
           </span>
@@ -91,7 +97,7 @@ export function OrderDetailsCard({ order }: OrderDetailsCardProps) {
                   {item.variant_label} • {item.qty} шт × {item.unit_price} ₴
                 </div>
                 {item.options && item.options.length > 0 && (
-                  <div className="text-[11px] text-[#E2A066] mt-0.5">
+                  <div className="text-[11px] text-accent mt-0.5">
                     + {item.options.map((o) => `${o.option_name} (+${o.price_delta} ₴)`).join(", ")}
                   </div>
                 )}
@@ -113,4 +119,3 @@ export function OrderDetailsCard({ order }: OrderDetailsCardProps) {
     </div>
   );
 }
-
