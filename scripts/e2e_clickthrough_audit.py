@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-ROOT_DIR = Path("/home/alex/Development/urban_app")
+ROOT_DIR = Path(__file__).resolve().parent.parent
 SCREENSHOTS_DIR = ROOT_DIR / "media" / "screenshots"
 SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -24,8 +24,11 @@ SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT_DIR / "api"))
 from src.auth.admin_token import create_admin_token
 
-BOT_TOKEN = "8507652656:AAEN36rPD-EvHSCwV-tBoKmWHoVpHeYC6gs"
-ADMIN_TELEGRAM_ID = 395090043
+# Секрети лише з оточення: токен бота ніколи не комітимо в репозиторій
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+ADMIN_TELEGRAM_ID = int(os.environ.get("ADMIN_TELEGRAM_ID", "0"))
+if not BOT_TOKEN or not ADMIN_TELEGRAM_ID:
+    sys.exit("Задайте BOT_TOKEN та ADMIN_TELEGRAM_ID у змінних оточення")
 
 def run_audit():
     print("🚀 Starting Urban Bites E2E Visual Audit...")
