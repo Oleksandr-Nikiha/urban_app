@@ -1,4 +1,17 @@
-import type { Category, CustomerData, PosOrder, StaffMember } from "../types";
+import type {
+  Category,
+  CreateOrderPayload,
+  CustomerData,
+  PosCashOperationPayload,
+  PosCloseTablePayload,
+  PosOrder,
+  PosOrderItemPayload,
+  PosShiftClosePayload,
+  PosShiftOpenPayload,
+  StaffMember,
+} from "../types";
+
+export type { CreateOrderPayload };
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "/urban-bites/api";
 
@@ -12,6 +25,33 @@ export function getImageUrl(path: string | null | undefined): string {
   if (path.startsWith("/uploads/")) return `${API_BASE}${path}`;
   if (path.startsWith("/")) return path;
   return `/${path}`;
+}
+
+let currentPosToken: string | null = localStorage.getItem("pos_auth_token");
+
+export function setPosAuthToken(token: string | null) {
+  currentPosToken = token;
+  if (token) {
+    localStorage.setItem("pos_auth_token", token);
+  } else {
+    localStorage.removeItem("pos_auth_token");
+  }
+}
+
+export function getPosAuthToken(): string | null {
+  if (!currentPosToken) {
+    currentPosToken = localStorage.getItem("pos_auth_token");
+  }
+  return currentPosToken;
+}
+
+function authHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
+  const token = getPosAuthToken();
+  const headers: Record<string, string> = { ...extraHeaders };
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 export async function fetchStaffList(): Promise<StaffMember[]> {
@@ -33,45 +73,49 @@ export async function authByPin(
     const err = await res.json().catch(() => ({ detail: "Помилка авторизації" }));
     throw new Error(err.detail || "Невірний PIN-код");
   }
-  return res.json();
+  const data = await res.json();
+  if (data?.token) {
+    setPosAuthToken(data.token);
+  }
+  return data;
 }
 
 export async function fetchMenu(locationId: number): Promise<Category[]> {
-  const res = await fetch(`${API_BASE}/pos/menu?location_id=${locationId}`);
+  const res = await fetch(`${API_BASE}/pos/menu?location_id=${locationId}`, {
+    headers: authHeaders(),
+  });
   if (!res.ok) throw new Error("Не вдалося завантажити меню закладу");
   return res.json();
 }
 
 export async function lookupCustomer(query: string): Promise<CustomerData> {
-  const res = await fetch(`${API_BASE}/pos/customer?query=${encodeURIComponent(query)}`);
+  const res = await fetch(`${API_BASE}/pos/customer?query=${encodeURIComponent(query)}`, {
+    headers: authHeaders(),
+  });
   if (!res.ok) throw new Error("Помилка пошуку гостя");
   return res.json();
 }
 
-export interface CreateOrderPayload {
-  location_id: number;
-  fulfillment_type: "dine_in" | "pickup";
-  table_number?: string;
-  staff_id?: number;
-  staff_name: string;
-  customer_phone?: string;
-  customer_name?: string;
-  payment_method: "cash" | "card" | "pending";
-  bonus_spent: number;
-  discount_percent?: number;
-  comment?: string;
-  items: {
-    variant_id: number;
-    qty: number;
-    option_variant_ids: number[];
-    comment?: string;
-  }[];
+export async function registerCustomer(
+  phone: string,
+  name?: string
+): Promise<{ success: boolean; message: string; customer: CustomerData }> {
+  const res = await fetch(`${API_BASE}/pos/customer/register`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ phone, name: name || "Client" }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Помилка реєстрації гостя" }));
+    throw new Error(err.detail || "Не вдалося зареєструвати гостя");
+  }
+  return res.json();
 }
 
 export async function createPosOrder(payload: CreateOrderPayload) {
   const res = await fetch(`${API_BASE}/pos/orders`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
@@ -81,9 +125,23 @@ export async function createPosOrder(payload: CreateOrderPayload) {
   return res.json();
 }
 
+export async function toggleProductAvailability(productId: number, isAvailable: boolean) {
+  const res = await fetch(`${API_BASE}/pos/products/${productId}/availability`, {
+    method: "PATCH",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ is_available: isAvailable }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: "Помилка оновлення стоп-листа" }));
+    throw new Error(err.detail || "Не вдалося оновити доступність страви");
+  }
+  return res.json();
+}
+
 export async function toggleItemServed(itemId: number) {
   const res = await fetch(`${API_BASE}/pos/order-items/${itemId}/toggle-served`, {
     method: "PATCH",
+    headers: authHeaders(),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Помилка зміни статусу страви" }));
@@ -94,16 +152,11 @@ export async function toggleItemServed(itemId: number) {
 
 export async function addItemsToOrder(
   orderId: number,
-  items: {
-    variant_id: number;
-    qty: number;
-    option_variant_ids: number[];
-    comment?: string;
-  }[]
+  items: PosOrderItemPayload[]
 ) {
   const res = await fetch(`${API_BASE}/pos/orders/${orderId}/items`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ items }),
   });
   if (!res.ok) {
@@ -115,17 +168,11 @@ export async function addItemsToOrder(
 
 export async function closeTableOrder(
   orderId: number,
-  payload: {
-    payment_method: "cash" | "card";
-    bonus_spent?: number;
-    discount_percent?: number;
-    customer_phone?: string;
-    customer_name?: string;
-  }
+  payload: PosCloseTablePayload
 ) {
   const res = await fetch(`${API_BASE}/pos/orders/${orderId}/close-table`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
@@ -136,7 +183,9 @@ export async function closeTableOrder(
 }
 
 export async function fetchPosOrders(locationId: number): Promise<PosOrder[]> {
-  const res = await fetch(`${API_BASE}/pos/orders?location_id=${locationId}`);
+  const res = await fetch(`${API_BASE}/pos/orders?location_id=${locationId}`, {
+    headers: authHeaders(),
+  });
   if (!res.ok) throw new Error("Не вдалося завантажити замовлення");
   return res.json();
 }
@@ -144,6 +193,7 @@ export async function fetchPosOrders(locationId: number): Promise<PosOrder[]> {
 export async function updateOrderStatus(orderId: number, statusVal: string) {
   const res = await fetch(`${API_BASE}/pos/orders/${orderId}/status?status_val=${statusVal}`, {
     method: "PATCH",
+    headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Не вдалося змінити статус замовлення");
   return res.json();
@@ -152,6 +202,7 @@ export async function updateOrderStatus(orderId: number, statusVal: string) {
 export async function removeOrderItem(orderId: number, itemId: number) {
   const res = await fetch(`${API_BASE}/pos/orders/${orderId}/items/${itemId}`, {
     method: "DELETE",
+    headers: authHeaders(),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Помилка видалення страви" }));
@@ -163,7 +214,7 @@ export async function removeOrderItem(orderId: number, itemId: number) {
 export async function updateOrderItemQty(orderId: number, itemId: number, qty: number) {
   const res = await fetch(`${API_BASE}/pos/orders/${orderId}/items/${itemId}/qty`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ qty }),
   });
   if (!res.ok) {
@@ -176,7 +227,7 @@ export async function updateOrderItemQty(orderId: number, itemId: number, qty: n
 export async function cancelPosOrder(orderId: number, reason: string, staffName?: string) {
   const res = await fetch(`${API_BASE}/pos/orders/${orderId}/cancel`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ reason, staff_name: staffName }),
   });
   if (!res.ok) {
@@ -187,21 +238,17 @@ export async function cancelPosOrder(orderId: number, reason: string, staffName?
 }
 
 export async function fetchCurrentShift(locationId: number) {
-  const res = await fetch(`${API_BASE}/pos/shifts/current?location_id=${locationId}`);
+  const res = await fetch(`${API_BASE}/pos/shifts/current?location_id=${locationId}`, {
+    headers: authHeaders(),
+  });
   if (!res.ok) throw new Error("Помилка завантаження зміни");
   return res.json();
 }
 
-export async function openPosShift(payload: {
-  location_id: number;
-  opened_by_id?: number;
-  opened_by_name: string;
-  opening_cash: number;
-  notes?: string;
-}) {
+export async function openPosShift(payload: PosShiftOpenPayload) {
   const res = await fetch(`${API_BASE}/pos/shifts/open`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
@@ -211,16 +258,10 @@ export async function openPosShift(payload: {
   return res.json();
 }
 
-export async function addCashOperation(payload: {
-  location_id: number;
-  staff_name: string;
-  operation_type: "cash_in" | "cash_out";
-  amount: number;
-  reason: string;
-}) {
+export async function addCashOperation(payload: PosCashOperationPayload) {
   const res = await fetch(`${API_BASE}/pos/shifts/cash-op`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
@@ -230,16 +271,10 @@ export async function addCashOperation(payload: {
   return res.json();
 }
 
-export async function closePosShift(payload: {
-  location_id: number;
-  closed_by_id?: number;
-  closed_by_name: string;
-  closing_cash_actual: number;
-  notes?: string;
-}) {
+export async function closePosShift(payload: PosShiftClosePayload) {
   const res = await fetch(`${API_BASE}/pos/shifts/close`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {

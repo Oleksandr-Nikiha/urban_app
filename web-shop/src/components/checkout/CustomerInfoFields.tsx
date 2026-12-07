@@ -1,4 +1,6 @@
-interface CustomerInfoFieldsProps {
+import type React from "react";
+
+export interface CustomerInfoFieldsProps {
   name: string;
   setName: (v: string) => void;
   phone: string;
@@ -140,7 +142,7 @@ export function CustomerInfoFields({
             onClick={() => setPaymentMethod("cash")}
             className={`p-3 rounded-2xl border text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
               paymentMethod === "cash"
-                ? "border-accent-light bg-accent/15 text-white ring-2 ring-accent-light/20"
+                ? "border-accent bg-accent/15 text-white ring-2 ring-accent/20"
                 : "border-white/10 bg-[#121417] text-[#94A3B8] hover:text-white"
             }`}
           >
@@ -152,7 +154,7 @@ export function CustomerInfoFields({
             onClick={() => setPaymentMethod("card")}
             className={`p-3 rounded-2xl border text-sm font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
               paymentMethod === "card"
-                ? "border-accent-light bg-accent/15 text-white ring-2 ring-accent-light/20"
+                ? "border-accent bg-accent/15 text-white ring-2 ring-accent/20"
                 : "border-white/10 bg-[#121417] text-[#94A3B8] hover:text-white"
             }`}
           >
@@ -178,4 +180,3 @@ export function CustomerInfoFields({
     </div>
   );
 }
-

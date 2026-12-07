@@ -80,6 +80,14 @@ async def auto_transition_scheduled_orders(bot: Bot) -> None:
                             mins_left,
                         )
                         async with conn.transaction():
+                            locked = await conn.fetchrow(
+                                "SELECT id FROM orders "
+                                "WHERE id = $1 AND status = 'confirmed' "
+                                "FOR UPDATE SKIP LOCKED",
+                                order_id,
+                            )
+                            if not locked:
+                                continue
                             await conn.execute(
                                 "UPDATE orders SET status = 'in_progress', updated_at = now() "
                                 "WHERE id = $1",

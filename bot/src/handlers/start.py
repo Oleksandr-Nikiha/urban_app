@@ -58,20 +58,15 @@ async def _process_admin_auth(message: Message, payload: str) -> bool:
     elif clean_payload.startswith("login_"):
         clean_payload = clean_payload.removeprefix("login_")
 
-    session = None
-
-    # Спроба 1: якщо це 6-значний числовий код
-    if clean_payload.isdigit() and len(clean_payload) == 6:
-        session = await get_admin_session_by_code(clean_payload)
-    else:
-        # Спроба 2: якщо це UUID сесії
+    is_code = clean_payload.isdigit() and len(clean_payload) == 6
+    session_uuid: uuid.UUID | None = None
+    if not is_code:
         try:
             session_uuid = uuid.UUID(clean_payload)
-            session = await get_admin_session_by_id(session_uuid)
         except ValueError:
             return False
 
-    # Перевіряємо права персоналу
+    # Перевіряємо права персоналу до запиту сесії
     manager = await get_manager_by_telegram_id(message.from_user.id)
     if not manager:
         await message.answer(
@@ -81,6 +76,12 @@ async def _process_admin_auth(message: Message, payload: str) -> bool:
             "Зверніться до власника або головного адміністратора для надання доступу."
         )
         return True
+
+    session = (
+        await get_admin_session_by_code(clean_payload)
+        if is_code
+        else await get_admin_session_by_id(session_uuid)
+    )
 
     if not session:
         await message.answer(
@@ -113,7 +114,7 @@ async def _process_admin_auth(message: Message, payload: str) -> bool:
         role_title = "Головний адміністратор" if manager["role"] == "admin" else "Менеджер"
         await message.answer(
             "✅ <b>Вхід на комп'ютері успішно підтверджено!</b>\n\n"
-            f"👤 <b>Користувач:</b> {manager['full_name']}\n"
+            f"👤 <b>Користувач:</b> {html.escape(manager['full_name'])}\n"
             f"🔑 <b>Роль:</b> {role_title}\n\n"
             "💻 Адмін-панель у вашому браузері на ПК вже відкривається. "
             "Ви можете повернутися до роботи за великим екраном."
@@ -184,6 +185,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     brand_html = html.escape(settings.brand_name)
 
     if user:
+        safe_name = html.escape(user["full_name"] or "")
         if is_en:
             verified_badge = (
                 "✅ Phone verified"
@@ -191,7 +193,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
                 else "⚠️ Phone not verified (send /verify)"
             )
             text = (
-                f"Welcome back, {user['full_name']}! 👋\n"
+                f"Welcome back, {safe_name}! 👋\n"
                 f"({verified_badge})\n\n"
                 f"Explore dishes from {venues_en} — your cart is waiting."
             )
@@ -202,7 +204,7 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
                 else "⚠️ Телефон не верифіковано (надішліть /verify)"
             )
             text = (
-                f"Вітаємо знову, {user['full_name']}! 👋\n"
+                f"Вітаємо знову, {safe_name}! 👋\n"
                 f"({verified_badge})\n\n"
                 f"Обирайте страви з {venues_uk} — кошик чекає."
             )

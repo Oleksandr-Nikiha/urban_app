@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { closeTableOrder, lookupCustomer } from "../api/client";
 import type { CustomerData, PosOrder } from "../types";
+import { RegisterCustomerModal } from "./RegisterCustomerModal";
 
 interface CloseTableModalProps {
   order: PosOrder;
@@ -18,6 +19,7 @@ export function CloseTableModal({ order, onClose, onSuccess }: CloseTableModalPr
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [loading, setLoading] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const subtotal = order.total_price;
@@ -76,12 +78,40 @@ export function CloseTableModal({ order, onClose, onSuccess }: CloseTableModalPr
     }
   };
 
-  const handleClose = async (method: "cash" | "card") => {
+  const [showMixed, setShowMixed] = useState(false);
+  const [cashPart, setCashPart] = useState<string>("");
+  const [cardPart, setCardPart] = useState<string>("");
+
+  const handleCashPartChange = (val: string) => {
+    const clean = val.replace(/[^0-9.]/g, "");
+    setCashPart(clean);
+    const num = parseFloat(clean);
+    if (!isNaN(num) && num <= finalTotal) {
+      setCardPart((Math.round((finalTotal - num) * 100) / 100).toString());
+    } else {
+      setCardPart("");
+    }
+  };
+
+  const handleClose = async (method: "cash" | "card" | "mixed") => {
+    let cashAmt: number | undefined;
+    let cardAmt: number | undefined;
+    if (method === "mixed") {
+      cashAmt = parseFloat(cashPart);
+      cardAmt = parseFloat(cardPart);
+      if (isNaN(cashAmt) || isNaN(cardAmt) || Math.round((cashAmt + cardAmt) * 100) / 100 !== finalTotal) {
+        setErrorMsg(`Сума готівки та картки має точно дорівнювати ${finalTotal} ₴`);
+        return;
+      }
+    }
+
     setLoading(true);
     setErrorMsg(null);
     try {
       await closeTableOrder(order.id, {
         payment_method: method,
+        cash_amount: cashAmt,
+        card_amount: cardAmt,
         bonus_spent: bonusSpent,
         discount_percent: discountPercent,
         customer_phone: customer?.phone || customerPhone || undefined,
@@ -127,9 +157,19 @@ export function CloseTableModal({ order, onClose, onSuccess }: CloseTableModalPr
 
           {/* Loyalty Search */}
           <div className="bg-[#0B0D11] border border-white/5 rounded-2xl p-3 space-y-2">
-            <span className="text-[11px] font-bold text-zinc-400 block uppercase tracking-wider">
-              Картка лояльності гостя
-            </span>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-zinc-400 block uppercase tracking-wider">
+                Картка лояльності гостя
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowRegisterModal(true)}
+                className="text-[11px] font-bold text-amber-400 hover:text-amber-300 cursor-pointer flex items-center space-x-1"
+              >
+                <span>+</span>
+                <span>Реєстрація</span>
+              </button>
+            </div>
             <div className="flex items-center space-x-2">
               <input
                 type="tel"
@@ -138,7 +178,7 @@ export function CloseTableModal({ order, onClose, onSuccess }: CloseTableModalPr
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value.replace(/\D/g, ""))}
                 onKeyDown={(e) => e.key === "Enter" && handleLookup()}
-                placeholder="0631234567"
+                placeholder="Телефон (необовʼязково, 063...)"
                 className="flex-1 bg-[#1A1F2B] border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"
               />
               <button
@@ -154,8 +194,8 @@ export function CloseTableModal({ order, onClose, onSuccess }: CloseTableModalPr
             {customer && customer.found && (
               <div className="pt-2 border-t border-white/5 flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-bold text-emerald-400">
-                    {customer.first_name || "Гість"}
+                  <p className="text-xs font-bold text-emerald-400 flex items-center space-x-1">
+                    <span>{customer.first_name || "Client"}</span>
                   </p>
                   <p className="text-[10px] text-zinc-400">
                     Баланс: <span className="font-bold text-amber-400">{customer.bonus_balance} ₴</span>
@@ -174,6 +214,23 @@ export function CloseTableModal({ order, onClose, onSuccess }: CloseTableModalPr
                     {bonusSpent > 0 ? `Списано -${bonusSpent} ₴` : "Списати"}
                   </button>
                 )}
+              </div>
+            )}
+
+            {customer && !customer.found && (
+              <div className="pt-2 border-t border-white/5 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-zinc-400">Гість не в URBAN CLUB</span>
+                  <span className="text-[10px] text-zinc-500">без бонусного рахунку</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterModal(true)}
+                  className="w-full py-1.5 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-bold text-[11px] flex items-center justify-center space-x-1 cursor-pointer transition-colors"
+                >
+                  <span>👤➕</span>
+                  <span>Зареєструвати гостя (+50 ₴)</span>
+                </button>
               </div>
             )}
           </div>
@@ -238,28 +295,99 @@ export function CloseTableModal({ order, onClose, onSuccess }: CloseTableModalPr
           </div>
 
           {/* Action Buttons */}
-          <div className="grid grid-cols-2 gap-2 pt-1 pb-2">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => handleClose("cash")}
-              className="py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-extrabold text-xs shadow-lg shadow-emerald-600/20 flex flex-col items-center justify-center space-y-1 cursor-pointer transition-all active:scale-95"
-            >
-              <span className="text-lg">💵</span>
-              <span>Готівка</span>
-            </button>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => handleClose("card")}
-              className="py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black font-extrabold text-xs shadow-lg shadow-amber-500/20 flex flex-col items-center justify-center space-y-1 cursor-pointer transition-all active:scale-95"
-            >
-              <span className="text-lg">💳</span>
-              <span>Картка / Термінал</span>
-            </button>
-          </div>
+          {!showMixed ? (
+            <div className="space-y-2 pt-1 pb-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleClose("cash")}
+                  className="py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-extrabold text-xs shadow-lg shadow-emerald-600/20 flex flex-col items-center justify-center space-y-1 cursor-pointer transition-all active:scale-95"
+                >
+                  <span className="text-lg">💵</span>
+                  <span>Готівка</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => handleClose("card")}
+                  className="py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-black font-extrabold text-xs shadow-lg shadow-amber-500/20 flex flex-col items-center justify-center space-y-1 cursor-pointer transition-all active:scale-95"
+                >
+                  <span className="text-lg">💳</span>
+                  <span>Картка</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => {
+                  setShowMixed(true);
+                  const half = Math.round((finalTotal / 2) * 100) / 100;
+                  setCashPart(half.toString());
+                  setCardPart((Math.round((finalTotal - half) * 100) / 100).toString());
+                }}
+                className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-zinc-300 font-semibold text-xs border border-white/10 flex items-center justify-center space-x-1.5 transition-colors cursor-pointer"
+              >
+                <span>🔄</span>
+                <span>Змішана оплата (готівка + картка)</span>
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3 p-3 bg-black/40 border border-amber-500/30 rounded-2xl">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-300">🔄 Змішаний розрахунок</span>
+                <button
+                  type="button"
+                  onClick={() => setShowMixed(false)}
+                  className="text-[11px] text-zinc-400 hover:text-white"
+                >
+                  ✕ Скасувати
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] text-zinc-400 block mb-1">💵 Готівка (₴)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={cashPart}
+                    onChange={(e) => handleCashPartChange(e.target.value)}
+                    className="w-full bg-[#1A1F2B] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-zinc-400 block mb-1">💳 Картка (₴)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={cardPart}
+                    onChange={(e) => setCardPart(e.target.value)}
+                    className="w-full bg-[#1A1F2B] border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => handleClose("mixed")}
+                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs shadow-lg shadow-amber-500/20 cursor-pointer active:scale-95 transition-all"
+              >
+                {loading ? "Закриття..." : `Оплатити змішано (${finalTotal} ₴)`}
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      <RegisterCustomerModal
+        isOpen={showRegisterModal}
+        initialPhone={customerPhone}
+        onClose={() => setShowRegisterModal(false)}
+        onSuccess={(newCust) => {
+          setCustomer(newCust);
+          if (newCust.phone) setCustomerPhone(newCust.phone);
+        }}
+      />
     </div>
   );
 }

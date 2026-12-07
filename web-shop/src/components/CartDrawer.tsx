@@ -3,11 +3,13 @@ import { useCart } from "../context/CartContext.tsx";
 import { useModalBehavior } from "../hooks/useModalBehavior.ts";
 import { brand } from "../brand/index.ts";
 
-interface CartDrawerProps {
+export interface CartDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenCheckout: () => void;
   isAuthenticated?: boolean;
+  emptyEmoji?: string;
+  emptySubtitle?: string;
 }
 
 export function CartDrawer({
@@ -15,13 +17,17 @@ export function CartDrawer({
   onClose,
   onOpenCheckout,
   isAuthenticated = false,
+  emptyEmoji,
+  emptySubtitle,
 }: CartDrawerProps) {
   useModalBehavior({ isOpen, onClose });
 
   const { items, totalQty, totalPrice, updateQty, removeItem, clearCart } = useCart();
-  const freeFrom = brand.freeDeliveryFrom;
 
   if (!isOpen) return null;
+
+  const resolvedEmptyEmoji = emptyEmoji ?? brand.emoji;
+  const resolvedEmptySubtitle = emptySubtitle ?? brand.texts.emptyCart;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
@@ -54,20 +60,20 @@ export function CartDrawer({
           {items.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-4 text-[#94A3B8]">
               <div className="w-20 h-20 rounded-full bg-[#181B22] border border-white/10 flex items-center justify-center text-4xl shadow-inner">
-                {brand.emoji}
+                {resolvedEmptyEmoji}
               </div>
               <div className="space-y-1">
                 <p className="font-display text-lg font-bold text-white">
                   Кошик порожній
                 </p>
                 <p className="text-xs max-w-xs text-[#94A3B8]">
-                  {brand.texts.emptyCart}
+                  {resolvedEmptySubtitle}
                 </p>
               </div>
               <button
                 onClick={onClose}
                 type="button"
-                className="bg-accent hover:bg-accent-dark text-on-accent px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider shadow-sm hover:shadow active:scale-95 transition-all cursor-pointer"
+                className="bg-accent hover:opacity-90 text-on-accent px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider shadow-sm hover:shadow active:scale-95 transition-all cursor-pointer"
               >
                 До меню
               </button>
@@ -90,14 +96,15 @@ export function CartDrawer({
                     </h4>
                     <div className="text-xs text-[#94A3B8] mt-0.5">
                       {item.variant.label}
-                      {item.variant.weight && ` (${item.variant.weight} г)`}
+                      {item.variant.weight &&
+                        ` (${/[а-яА-Яa-zA-Z]/.test(item.variant.weight) ? item.variant.weight : `${item.variant.weight} г`})`}
                     </div>
                     {item.selectedOptions.length > 0 && (
-                      <div className="text-[11px] text-amber-300/90 mt-1 line-clamp-2">
+                      <div className="text-[11px] text-accent mt-1 line-clamp-2">
                         +{" "}
                         {item.selectedOptions
                           .map((o) =>
-                            (o.qty && o.qty > 1)
+                            o.qty && o.qty > 1
                               ? `${o.option.name} × ${o.qty}`
                               : o.option.name,
                           )
@@ -153,25 +160,25 @@ export function CartDrawer({
             {/* Підказка щодо безкоштовної доставки */}
             <div
               className={`rounded-2xl p-3.5 border transition-all ${
-                totalPrice >= freeFrom
+                totalPrice >= brand.freeDeliveryFrom
                   ? "bg-emerald-950/40 border-emerald-500/30 text-emerald-300"
                   : "bg-[#14171E] border-white/10 text-[#94A3B8]"
               } space-y-2`}
             >
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold flex items-center gap-1.5">
-                  {totalPrice >= freeFrom ? (
+                  {totalPrice >= brand.freeDeliveryFrom ? (
                     <>
                       <span className="text-sm">🎉</span>
-                      <span>Безкоштовна доставка активна!</span>
+                      <span>Безкоштовна доставка по Києву активна!</span>
                     </>
                   ) : (
                     <>
                       <span>🛵</span>
                       <span>
                         Додайте ще на{" "}
-                        <strong className="text-accent-light font-extrabold">
-                          {freeFrom - totalPrice} ₴
+                        <strong className="text-accent font-extrabold">
+                          {brand.freeDeliveryFrom - totalPrice} ₴
                         </strong>{" "}
                         для безкоштовної доставки
                       </span>
@@ -180,20 +187,22 @@ export function CartDrawer({
                 </span>
                 <span
                   className={`text-[11px] font-extrabold ${
-                    totalPrice >= freeFrom ? "text-emerald-400" : "text-accent-light"
+                    totalPrice >= brand.freeDeliveryFrom
+                      ? "text-emerald-400"
+                      : "text-accent"
                   }`}
                 >
-                  {Math.min(100, Math.round((totalPrice / freeFrom) * 100))}%
+                  {Math.min(100, Math.round((totalPrice / brand.freeDeliveryFrom) * 100))}%
                 </span>
               </div>
               <div className="w-full h-2 bg-[#121417] rounded-full overflow-hidden border border-white/5">
                 <div
                   className={`h-full transition-all duration-500 rounded-full ${
-                    totalPrice >= freeFrom
+                    totalPrice >= brand.freeDeliveryFrom
                       ? "bg-emerald-500"
                       : "bg-gradient-to-r from-accent-gradient-from to-accent"
                   }`}
-                  style={{ width: `${Math.min(100, (totalPrice / freeFrom) * 100)}%` }}
+                  style={{ width: `${Math.min(100, (totalPrice / brand.freeDeliveryFrom) * 100)}%` }}
                 />
               </div>
             </div>
@@ -212,7 +221,7 @@ export function CartDrawer({
                   onOpenCheckout();
                 }}
                 type="button"
-                className="w-full bg-accent hover:bg-accent-dark text-on-accent py-3.5 px-4 rounded-2xl font-bold text-base shadow-lg shadow-accent/25 transition-all active:scale-98 cursor-pointer flex items-center justify-center gap-2"
+                className="w-full bg-accent hover:opacity-90 text-on-accent py-3.5 px-4 rounded-2xl font-bold text-base shadow-lg shadow-accent/25 transition-all active:scale-98 cursor-pointer flex items-center justify-center gap-2"
               >
                 <span>Оформити замовлення</span>
                 <span>→</span>
@@ -239,4 +248,3 @@ export function CartDrawer({
     </div>
   );
 }
-

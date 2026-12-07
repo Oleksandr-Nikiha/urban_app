@@ -1,5 +1,7 @@
 FROM python:3.12-slim
 
+ENV MALLOC_ARENA_MAX=2
+
 WORKDIR /app
 
 RUN useradd -m appuser

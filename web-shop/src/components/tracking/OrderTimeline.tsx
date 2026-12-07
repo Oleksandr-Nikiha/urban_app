@@ -12,7 +12,7 @@ interface StepItem {
   icon: string;
 }
 
-interface OrderTimelineProps {
+export interface OrderTimelineProps {
   currentStepInfo: StepInfo;
   stepsList: StepItem[];
 }
@@ -106,4 +106,3 @@ export function OrderTimeline({ currentStepInfo, stepsList }: OrderTimelineProps
     </div>
   );
 }
-

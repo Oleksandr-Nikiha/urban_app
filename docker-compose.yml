@@ -131,6 +131,11 @@ services:
         condition: service_healthy
       migrator:
         condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import glob; assert any('src.main' in open(p).read() for p in glob.glob('/proc/[0-9]*/cmdline'))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
     logging:
       driver: "json-file"
       options:
@@ -183,8 +188,8 @@ services:
     restart: unless-stopped
     environment:
       SITE_PREFIX: /croissant
-    ports:
-      - "${CROISSANTS_PORT:-8082}:80"
+    expose:
+      - "80"
     depends_on:
       api:
         condition: service_healthy
@@ -212,8 +217,8 @@ services:
     restart: unless-stopped
     environment:
       SITE_PREFIX: /pizza
-    ports:
-      - "${PIZZA_PORT:-8083}:80"
+    expose:
+      - "80"
     depends_on:
       api:
         condition: service_healthy
@@ -237,8 +242,8 @@ services:
       args:
         VITE_API_BASE_URL: /api
     restart: unless-stopped
-    ports:
-      - "${GROUP_PORT:-8084}:80"
+    expose:
+      - "80"
     depends_on:
       api:
         condition: service_healthy
@@ -260,8 +265,8 @@ services:
       args:
         VITE_API_BASE_URL: /api
     restart: unless-stopped
-    ports:
-      - "${POS_PORT:-8085}:80"
+    expose:
+      - "80"
     depends_on:
       api:
         condition: service_healthy
@@ -283,8 +288,8 @@ services:
       args:
         VITE_API_BASE_URL: /api
     restart: unless-stopped
-    ports:
-      - "${ADMIN_PORT:-8086}:80"
+    expose:
+      - "80"
     depends_on:
       api:
         condition: service_healthy

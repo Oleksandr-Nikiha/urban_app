@@ -110,6 +110,18 @@
 		}
 	}
 
+	# POS-термінал для офіціантів та касирів
+	redir /pos /pos/
+	handle /pos/* {
+		reverse_proxy web-pos:80 {
+			header_up Host {host}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+			}
+		}
+	}
+
 	# Статика та SPA
 	handle {
 		# Кешування для асетів Vite (хешовані імена на кшталт app.a1b2c3d4.js — незмінні)

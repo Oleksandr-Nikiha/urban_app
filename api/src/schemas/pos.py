@@ -7,7 +7,7 @@ class PosStaffMemberOut(BaseModel):
     id: int
     staff_name: str
     role: str
-    location_id: int | None
+    location_id: int | None = None
     location_name: str | None = None
 
 
@@ -27,6 +27,18 @@ class PosCustomerLookupOut(BaseModel):
     first_name: str | None = None
     phone: str | None = None
     bonus_balance: int = 0
+    orders_count: int = 0
+
+
+class PosCustomerRegisterIn(BaseModel):
+    phone: str = Field(..., min_length=6, max_length=30)
+    name: str = Field("Client", max_length=100)
+
+
+class PosCustomerRegisterOut(BaseModel):
+    success: bool
+    message: str
+    customer: PosCustomerLookupOut
 
 
 class PosOrderItemIn(BaseModel):
@@ -55,8 +67,14 @@ class PosAddItemsIn(BaseModel):
     items: list[PosOrderItemIn] = Field(..., min_length=1)
 
 
+class PosProductAvailabilityIn(BaseModel):
+    is_available: bool
+
+
 class PosCloseTableIn(BaseModel):
-    payment_method: Literal["cash", "card"] = "cash"
+    payment_method: Literal["cash", "card", "mixed"] = "cash"
+    cash_amount: float | None = None
+    card_amount: float | None = None
     bonus_spent: int = Field(0, ge=0)
     discount_percent: int = Field(0, ge=0, le=100)
     customer_phone: str | None = None

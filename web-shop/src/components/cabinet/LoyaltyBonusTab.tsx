@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { fetchBonusHistory, type BonusTransaction } from "../../api/bonuses.ts";
-import { brand } from "../../brand/index.ts";
 
 interface LoyaltyBonusTabProps {
   bonuses: number;
@@ -26,7 +25,7 @@ export function LoyaltyBonusTab({ bonuses, phone, clientCode, telegramId }: Loya
   const tiers = [
     { range: "50,01 – 100 ₴", percent: "1%", desc: "Базовий перекус або кава" },
     { range: "100,01 – 700 ₴", percent: "3%", desc: "Щоденні обіди та десерти" },
-    { range: "700,01 – 1 200 ₴", percent: "5%", desc: "Замовлення на двох" },
+    { range: "700,01 – 1 200 ₴", percent: "5%", desc: "Замовлення на двох, піца та сети" },
     { range: "1 200,01 – 1 800 ₴", percent: "7%", desc: "Компанії та дружні посиденьки" },
     { range: "Понад 1 800 ₴", percent: "10%", desc: "Максимальний рівень на великі свята" },
   ];
@@ -61,7 +60,7 @@ export function LoyaltyBonusTab({ bonuses, phone, clientCode, telegramId }: Loya
               {bonuses} <span className="text-xl sm:text-2xl font-bold text-white">бонусів</span>
             </div>
             <p className="text-xs text-[#94A3B8] mt-1">
-              1 бонус = 1 гривня знижки в усіх закладах {brand.network.name}
+              1 бонус = 1 гривня знижки у Urban Pizza & Sushi та Urban Bakery & Coffee
             </p>
           </div>
         </div>
@@ -151,7 +150,7 @@ export function LoyaltyBonusTab({ bonuses, phone, clientCode, telegramId }: Loya
             <span className="text-xl shrink-0">💳</span>
             <div>
               <strong className="text-white block">Оплата бонусами до 30%</strong>
-              Розраховуйтесь накопиченими бонусами за страви та напої (до 30% вартості замовлення).
+              Розраховуйтесь накопиченими бонусами за піцу, випічку та напої (до 30% вартості замовлення).
             </div>
           </div>
 

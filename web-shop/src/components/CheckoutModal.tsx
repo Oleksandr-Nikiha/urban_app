@@ -1,19 +1,39 @@
 import { useEffect, useState } from "react";
-import { LOCATION_ID, fetchDeliveryAddresses, submitWebOrder, updateWebProfile } from "../api/client.ts";
+import { fetchDeliveryAddresses, submitWebOrder, updateWebProfile } from "../api/client.ts";
 import { useCart } from "../context/CartContext.tsx";
+import { useModalBehavior } from "../hooks/useModalBehavior.ts";
 import type { DeliveryAddress } from "../types/catalog.ts";
-import type { OrderOut, WebOrderCreatePayload, WebOrderItemPayload } from "../types/order.ts";
-import { formatPhoneOnInput, handlePhoneKeyDown, formatPhoneNumber, isValidUkrainianPhone, normalizeE164Phone } from "../utils/phone.ts";
+import {
+  LAST_ORDER_STORAGE_KEY,
+  type OrderOut,
+  type WebOrderCreatePayload,
+  type WebOrderItemPayload,
+} from "../types/order.ts";
+import {
+  CUSTOMER_STORAGE_KEY,
+  isUserAuthenticated,
+  ORDERS_HISTORY_STORAGE_KEY,
+  saveSharedProfile,
+  USER_PROFILE_STORAGE_KEY,
+  type SavedCustomer,
+  type UserProfile,
+} from "../types/user.ts";
+import { calculateBonusCashback, getBonusCashbackPercentLabel } from "../utils/bonus.ts";
+import {
+  formatPhoneNumber,
+  formatPhoneOnInput,
+  handlePhoneKeyDown,
+  isValidUkrainianPhone,
+  normalizeE164Phone,
+} from "../utils/phone.ts";
 import { getWorkingHoursInfo } from "../utils/workingHours.ts";
 import { AddressFields } from "./checkout/AddressFields.tsx";
 import { CustomerInfoFields } from "./checkout/CustomerInfoFields.tsx";
-import { useModalBehavior } from "../hooks/useModalBehavior.ts";
-import { LAST_ORDER_STORAGE_KEY, ORDERS_HISTORY_STORAGE_KEY } from "./OrderTrackingModal.tsx";
-import { isUserAuthenticated, saveSharedProfile, USER_PROFILE_STORAGE_KEY, type UserProfile } from "../types/user.ts";
-import { calculateBonusCashback, getBonusCashbackPercentLabel } from "../utils/bonus.ts";
-import { brand, fullAddress } from "../brand/index.ts";
+import { brand, deliveryHours, fullAddress } from "../brand/index.ts";
 
-interface CheckoutModalProps {
+export { CUSTOMER_STORAGE_KEY, type SavedCustomer };
+
+export interface CheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (order: OrderOut, updatedProfile?: UserProfile) => void;
@@ -21,16 +41,14 @@ interface CheckoutModalProps {
   userProfile?: UserProfile | null;
   onRequireAuth?: () => void;
   onAuthSuccess?: (profile: UserProfile) => void;
-}
-
-export const CUSTOMER_STORAGE_KEY = "urban_customer_details_v1";
-
-export interface SavedCustomer {
-  name: string;
-  phone: string;
-  street: string;
-  house: string;
-  apartment: string;
+  locationId?: number;
+  source?: string;
+  brandTitle?: string;
+  brandLocationSubtitle?: string;
+  pickupAddress?: string;
+  pickupWorkingHours?: string;
+  deliveryWorkingHours?: string;
+  examplePhone?: string;
 }
 
 export function CheckoutModal({
@@ -41,6 +59,14 @@ export function CheckoutModal({
   userProfile,
   onRequireAuth,
   onAuthSuccess,
+  locationId,
+  source,
+  brandTitle,
+  brandLocationSubtitle,
+  pickupAddress,
+  pickupWorkingHours,
+  deliveryWorkingHours,
+  examplePhone,
 }: CheckoutModalProps) {
   useModalBehavior({ isOpen, onClose });
 
@@ -64,13 +90,24 @@ export function CheckoutModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const resolvedLocationId = locationId ?? brand.locationId;
+  const resolvedSource = source ?? brand.orderSource;
+  const resolvedBrandTitle = brandTitle ?? brand.name;
+  const resolvedBrandLocationSubtitle = brandLocationSubtitle ?? fullAddress;
+  const resolvedPickupAddress = pickupAddress ?? `${fullAddress} (${brand.name})`;
+  const resolvedPickupWorkingHours =
+    pickupWorkingHours ??
+    `${brand.venueNoun.openPhrase} з ${brand.hours.opens} до ${brand.hours.closes}. ${brand.texts.pickupNote}`;
+  const resolvedDeliveryWorkingHours = deliveryWorkingHours ?? `🛵 Доставка щодня: ${deliveryHours}`;
+  const resolvedExamplePhone = examplePhone ?? brand.texts.phoneExample;
+
   const hoursInfo = getWorkingHoursInfo();
 
   const userBonusBalance = userProfile?.bonuses ?? 0;
   // Дозволяємо сплатити бонусами до 30% вартості замовлення або до суми балансу (щонайменше 1 грн до сплати)
   const maxBonusDiscount = Math.min(
     userBonusBalance,
-    Math.min(Math.floor(totalPrice * 0.3), Math.max(0, totalPrice - 1))
+    Math.min(Math.floor(totalPrice * 0.3), Math.max(0, totalPrice - 1)),
   );
   const bonusDiscount = useBonuses ? maxBonusDiscount : 0;
   const finalPrice = Math.max(0, totalPrice - bonusDiscount);
@@ -175,7 +212,7 @@ export function CheckoutModal({
     }
 
     if (!isValidUkrainianPhone(phone)) {
-      setError(`Вкажіть коректний контактний номер телефону (наприклад: ${brand.texts.phoneExample})`);
+      setError(`Вкажіть коректний контактний номер телефону (наприклад: ${resolvedExamplePhone})`);
       return;
     }
 
@@ -200,7 +237,7 @@ export function CheckoutModal({
       variant_id: i.variant.id,
       qty: i.qty,
       option_variant_ids: i.selectedOptions.flatMap((o) =>
-        Array(Math.max(1, o.qty || 1)).fill(o.option.variant_id),
+        Array(Math.max(1, o.qty || 1) * i.qty).fill(o.option.variant_id),
       ),
     }));
 
@@ -223,7 +260,7 @@ export function CheckoutModal({
 
     const payload: WebOrderCreatePayload = {
       telegram_id: tgId,
-      location_id: LOCATION_ID,
+      location_id: resolvedLocationId,
       fulfillment_type: fulfillmentType,
       delivery_address: fullAddress,
       contact_name: name.trim(),
@@ -232,7 +269,7 @@ export function CheckoutModal({
       scheduled_time: isAsap ? null : scheduledTime.trim() || null,
       comment: finalComment || null,
       bonus_spent: bonusDiscount,
-      source: brand.orderSource,
+      source: resolvedSource,
       items: orderItems,
     };
 
@@ -282,9 +319,14 @@ export function CheckoutModal({
           apartment: apartment.trim(),
           telegram_id: createdOrder.telegram_id || prevProf.telegram_id || null,
           bonuses: newBonusBalance,
-          client_code: prevProf.client_code || (createdOrder.telegram_id ? `UB-${createdOrder.telegram_id}` : undefined),
+          client_code:
+            prevProf.client_code ||
+            (createdOrder.telegram_id ? `UB-${createdOrder.telegram_id}` : undefined),
           is_phone_verified: Boolean(createdOrder.telegram_id || prevProf.is_phone_verified),
-          isAuthenticated: Boolean(prevProf.isAuthenticated || createdOrder.telegram_id || cleanPhone),
+          isAuthenticated: Boolean(
+            prevProf.isAuthenticated || createdOrder.telegram_id || cleanPhone,
+          ),
+          auth_token: prevProf.auth_token,
         };
         saveSharedProfile(updatedProf);
 
@@ -297,7 +339,9 @@ export function CheckoutModal({
         }
 
         // Сповіщаємо інші компоненти (кабінет, відстеження) про нове замовлення
-        window.dispatchEvent(new CustomEvent("urban:order_created", { detail: createdOrder }));
+        window.dispatchEvent(
+          new CustomEvent("urban:order_created", { detail: createdOrder }),
+        );
 
         if (onAuthSuccess && isUserAuthenticated(updatedProf)) {
           onAuthSuccess(updatedProf);
@@ -309,7 +353,8 @@ export function CheckoutModal({
       onSuccess(createdOrder);
       onClose();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Помилка при оформленні замовлення";
+      const message =
+        err instanceof Error ? err.message : "Помилка при оформленні замовлення";
       setError(message);
     } finally {
       setSubmitting(false);
@@ -326,7 +371,7 @@ export function CheckoutModal({
               Оформлення замовлення
             </h2>
             <p className="text-[11px] sm:text-xs text-[#94A3B8] mt-0.5">
-              {brand.name} • {fullAddress}
+              {resolvedBrandTitle} • {resolvedBrandLocationSubtitle}
             </p>
           </div>
           <button
@@ -347,7 +392,9 @@ export function CheckoutModal({
                   <span className="text-base shrink-0">🎁</span>
                   <span>
                     Маєте акаунт?{" "}
-                    <span className="font-semibold text-white">Увійдіть для нарахування бонусів</span>
+                    <span className="font-semibold text-white">
+                      Увійдіть для нарахування бонусів
+                    </span>
                   </span>
                 </div>
                 <button
@@ -385,7 +432,7 @@ export function CheckoutModal({
                 <button
                   type="button"
                   onClick={handleClearSavedData}
-                  className="text-accent-light hover:underline font-semibold text-[11px] cursor-pointer"
+                  className="text-accent hover:underline font-semibold text-[11px] cursor-pointer"
                 >
                   Очистити
                 </button>
@@ -435,6 +482,9 @@ export function CheckoutModal({
               apartment={apartment}
               setApartment={setApartment}
               streetsList={streetsList}
+              pickupAddress={resolvedPickupAddress}
+              pickupWorkingHours={resolvedPickupWorkingHours}
+              deliveryWorkingHours={resolvedDeliveryWorkingHours}
             />
 
             {/* Контактні дані та параметри */}
@@ -466,7 +516,11 @@ export function CheckoutModal({
                     <div>
                       <div className="text-xs font-bold text-white">Бонуси URBAN CLUB</div>
                       <div className="text-[11px] text-[#94A3B8]">
-                        Доступно: <strong className="text-accent-light font-bold">{userBonusBalance} ₴</strong> (до -{maxBonusDiscount} ₴ на це замовлення)
+                        Доступно:{" "}
+                        <strong className="text-accent font-bold">
+                          {userBonusBalance} ₴
+                        </strong>{" "}
+                        (до -{maxBonusDiscount} ₴ на це замовлення)
                       </div>
                     </div>
                   </div>
@@ -506,7 +560,8 @@ export function CheckoutModal({
               </div>
               {finalPrice > 50 ? (
                 <div className="text-[10px] text-emerald-400 font-medium">
-                  + {calculateBonusCashback(finalPrice)} бонусів кешбеку ({getBonusCashbackPercentLabel(finalPrice)}) після виконання
+                  + {calculateBonusCashback(finalPrice)} бонусів кешбеку (
+                  {getBonusCashbackPercentLabel(finalPrice)}) після виконання
                 </div>
               ) : (
                 <div className="text-[10px] text-[#94A3B8] font-medium">
@@ -518,7 +573,7 @@ export function CheckoutModal({
             <button
               type="submit"
               disabled={submitting}
-              className="flex-1 max-w-xs bg-accent hover:bg-accent-dark disabled:opacity-50 text-on-accent py-3 sm:py-3.5 px-5 rounded-2xl font-bold text-sm sm:text-base shadow-lg shadow-accent/25 transition-all active:scale-98 cursor-pointer flex items-center justify-center gap-2"
+              className="flex-1 max-w-xs bg-accent hover:opacity-90 disabled:opacity-50 text-on-accent py-3 sm:py-3.5 px-5 rounded-2xl font-bold text-sm sm:text-base shadow-lg shadow-accent/25 transition-all active:scale-98 cursor-pointer flex items-center justify-center gap-2"
             >
               {submitting ? (
                 <>

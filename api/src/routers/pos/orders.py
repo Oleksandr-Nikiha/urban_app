@@ -5,285 +5,31 @@ from typing import Any
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 
-from src.auth.admin_token import create_admin_token
+from src.auth.deps import get_current_staff
 from src.config import get_settings
 from src.db.connection import get_pool
 from src.schemas.pos import (
     PosAddItemsIn,
-    PosAuthOut,
     PosCloseTableIn,
-    PosCustomerLookupOut,
     PosOrderCancelIn,
     PosOrderCreateIn,
     PosOrderItemUpdateQtyIn,
-    PosPinAuthIn,
-    PosShiftCashOpIn,
-    PosShiftCloseIn,
-    PosShiftOpenIn,
-    PosStaffMemberOut,
 )
+from src.schemas.user import standardize_phone
 from src.services.bonus_service import BonusService
 from src.services.telegram_client import send_telegram_message
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/pos", tags=["pos"])
 
-
-@router.get("/staff", response_model=list[PosStaffMemberOut])
-async def list_pos_staff(pool: asyncpg.Pool = Depends(get_pool)):
-    """Отримує список активних працівників для екрану швидкого вибору на POS."""
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(
-            """
-            SELECT m.id,
-                   COALESCE(m.staff_name, u.first_name, 'Співробітник') AS staff_name,
-                   m.role,
-                   m.location_id,
-                   l.name AS location_name
-            FROM managers m
-            LEFT JOIN users u ON u.telegram_id = m.telegram_id
-            LEFT JOIN locations l ON l.id = m.location_id
-            WHERE m.is_active = true
-            ORDER BY m.id ASC
-            """
-        )
-        return [PosStaffMemberOut(**dict(r)) for r in rows]
-
-
-@router.post("/auth/pin", response_model=PosAuthOut)
-async def auth_pos_by_pin(
-    payload: PosPinAuthIn,
-    pool: asyncpg.Pool = Depends(get_pool),
-):
-    """Швидка авторизація співробітника за PIN-кодом."""
-    clean_pin = payload.pin.strip()
-    settings = get_settings()
-
-    async with pool.acquire() as conn:
-        if payload.staff_id:
-            row = await conn.fetchrow(
-                """
-                SELECT m.id,
-                       COALESCE(m.staff_name, u.first_name, 'Співробітник') AS staff_name,
-                       m.role,
-                       m.location_id,
-                       m.pin_code,
-                       m.telegram_id,
-                       l.name AS location_name
-                FROM managers m
-                LEFT JOIN users u ON u.telegram_id = m.telegram_id
-                LEFT JOIN locations l ON l.id = m.location_id
-                WHERE m.id = $1 AND m.is_active = true
-                """,
-                payload.staff_id,
-            )
-        else:
-            row = await conn.fetchrow(
-                """
-                SELECT m.id,
-                       COALESCE(m.staff_name, u.first_name, 'Співробітник') AS staff_name,
-                       m.role,
-                       m.location_id,
-                       m.pin_code,
-                       m.telegram_id,
-                       l.name AS location_name
-                FROM managers m
-                LEFT JOIN users u ON u.telegram_id = m.telegram_id
-                LEFT JOIN locations l ON l.id = m.location_id
-                WHERE m.pin_code = $1 AND m.is_active = true
-                LIMIT 1
-                """,
-                clean_pin,
-            )
-
-        if not row:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Працівника не знайдено або невірний PIN-код",
-            )
-
-        if row["pin_code"] != clean_pin:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Невірний PIN-код",
-            )
-
-        tg_id = row["telegram_id"] or row["id"]
-        token = create_admin_token(tg_id, settings.bot_token)
-
-        staff_data = PosStaffMemberOut(
-            id=row["id"],
-            staff_name=row["staff_name"],
-            role=row["role"],
-            location_id=row["location_id"],
-            location_name=row["location_name"],
-        )
-
-        return PosAuthOut(token=token, staff=staff_data)
-
-
-@router.get("/customer", response_model=PosCustomerLookupOut)
-async def lookup_pos_customer(
-    query: str = Query(..., min_length=3, description="Номер телефону або ім'я гостя"),
-    pool: asyncpg.Pool = Depends(get_pool),
-):
-    """Пошук клієнта для швидкого нарахування або списання бонусів URBAN CLUB."""
-    clean_q = query.strip()
-    digits = "".join(ch for ch in clean_q if ch.isdigit())
-
-    async with pool.acquire() as conn:
-        row = None
-        if len(digits) >= 9:
-            row = await conn.fetchrow(
-                """
-                SELECT telegram_id, first_name, phone, COALESCE(bonus_balance, 0) AS bonus_balance
-                FROM users
-                WHERE phone LIKE '%' || $1 || '%'
-                LIMIT 1
-                """,
-                digits[-9:],
-            )
-        if not row:
-            row = await conn.fetchrow(
-                """
-                SELECT telegram_id, first_name, phone, COALESCE(bonus_balance, 0) AS bonus_balance
-                FROM users
-                WHERE first_name ILIKE '%' || $1 || '%'
-                LIMIT 1
-                """,
-                clean_q,
-            )
-
-        if row:
-            return PosCustomerLookupOut(
-                found=True,
-                telegram_id=row["telegram_id"],
-                first_name=row["first_name"],
-                phone=row["phone"],
-                bonus_balance=row["bonus_balance"],
-            )
-
-        return PosCustomerLookupOut(found=False, bonus_balance=0)
-
-
-@router.get("/menu")
-async def get_pos_menu(
-    location_id: int = Query(..., description="ID закладу (1 - Pizza, 2 - Bakery)"),
-    pool: asyncpg.Pool = Depends(get_pool),
-):
-    """
-    Повне меню для POS-терміналу: категорії, страви, варіанти та групи модифікаторів
-    в одному швидкому запиті.
-    """
-    async with pool.acquire() as conn:
-        categories = await conn.fetch(
-            """
-            SELECT c.id, c.name, c.icon, c.parent_id, c.sort_order
-            FROM categories c
-            WHERE c.location_id = $1 AND c.is_visible = true
-            ORDER BY c.sort_order ASC, c.id ASC
-            """,
-            location_id,
-        )
-
-        products = await conn.fetch(
-            """
-            SELECT p.id, p.category_id, p.name, p.description, p.image_url,
-                   p.is_available, p.sort_order
-            FROM products p
-            JOIN categories c ON c.id = p.category_id
-            WHERE c.location_id = $1 AND p.is_available = true
-            ORDER BY p.sort_order ASC, p.id ASC
-            """,
-            location_id,
-        )
-
-        variants = await conn.fetch(
-            """
-            SELECT pv.id, pv.product_id, pv.label, pv.price::float AS price,
-                   pv.weight, pv.is_available, pv.sort_order
-            FROM product_variants pv
-            JOIN products p ON p.id = pv.product_id
-            JOIN categories c ON c.id = p.category_id
-            WHERE c.location_id = $1 AND pv.is_available = true
-            ORDER BY pv.sort_order ASC, pv.id ASC
-            """,
-            location_id,
-        )
-
-        option_rows = await conn.fetch(
-            """
-            SELECT pog.product_id, g.id AS group_id, g.name AS group_name,
-                   pog.min_select, pog.max_select, pog.free_count,
-                   ogi.id AS option_item_id, ogi.variant_id, ogi.price_delta::float AS price_delta,
-                   op.name AS option_name
-            FROM product_option_groups pog
-            JOIN option_groups g ON g.id = pog.group_id
-            JOIN option_group_items ogi ON ogi.group_id = g.id
-            JOIN product_variants v ON v.id = ogi.variant_id
-            JOIN products op ON op.id = v.product_id
-            JOIN products p ON p.id = pog.product_id
-            JOIN categories c ON c.id = p.category_id
-            WHERE c.location_id = $1
-              AND ogi.is_available = true
-              AND v.is_available = true
-              AND op.is_available = true
-            ORDER BY pog.sort_order, ogi.sort_order
-            """,
-            location_id,
-        )
-
-    # Групуємо опції за продуктом
-    options_by_product: dict[int, dict[int, Any]] = {}
-    for r in option_rows:
-        pid = r["product_id"]
-        gid = r["group_id"]
-        if pid not in options_by_product:
-            options_by_product[pid] = {}
-        if gid not in options_by_product[pid]:
-            options_by_product[pid][gid] = {
-                "group_id": gid,
-                "name": r["group_name"],
-                "min_select": r["min_select"],
-                "max_select": r["max_select"],
-                "free_count": r["free_count"],
-                "items": [],
-            }
-        options_by_product[pid][gid]["items"].append(
-            {
-                "id": r["option_item_id"],
-                "variant_id": r["variant_id"],
-                "name": r["option_name"],
-                "price": r["price_delta"],
-            }
-        )
-
-    variants_by_product: dict[int, list[Any]] = {}
-    for v in variants:
-        variants_by_product.setdefault(v["product_id"], []).append(dict(v))
-
-    products_by_category: dict[int, list[Any]] = {}
-    for p in products:
-        p_dict = dict(p)
-        p_dict["variants"] = variants_by_product.get(p["id"], [])
-        p_groups = options_by_product.get(p["id"], {})
-        p_dict["option_groups"] = list(p_groups.values())
-        products_by_category.setdefault(p["category_id"], []).append(p_dict)
-
-    cat_list = []
-    for c in categories:
-        c_dict = dict(c)
-        c_dict["products"] = products_by_category.get(c["id"], [])
-        cat_list.append(c_dict)
-
-    return cat_list
+router = APIRouter()
 
 
 @router.post("/orders", status_code=status.HTTP_201_CREATED)
 async def create_pos_order(
     payload: PosOrderCreateIn,
     background_tasks: BackgroundTasks,
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """
@@ -294,6 +40,8 @@ async def create_pos_order(
     - Сповіщає менеджерів у Telegram
     """
     settings = get_settings()
+    if not payload.staff_name:
+        payload.staff_name = staff.get("staff_name") or staff.get("full_name") or "Співробітник"
 
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -377,7 +125,7 @@ async def create_pos_order(
                                 "option_group_name": c["info"]["group_name"],
                                 "option_name": c["info"]["option_name"],
                                 "price_delta": float(c["info"]["price_delta"]),
-                                "qty": c["qty"],
+                                "qty": c["qty"] * it.qty,
                             }
                         )
 
@@ -408,16 +156,23 @@ async def create_pos_order(
             discount_amount = round(total_price * (discount_pct / 100.0), 2)
             price_after_discount = max(0.0, total_price - discount_amount)
 
-            # Бонуси списуються одразу тільки при миттєвій оплаті (на виніс)
-            if is_paid and payload.customer_phone:
-                customer_user = await BonusService.get_or_create_user_for_order(
-                    conn,
-                    phone=payload.customer_phone,
-                    full_name=payload.customer_name or "Гість",
-                )
+            # Стандартизація контактного номера телефону (+380...)
+            norm_phone = standardize_phone(payload.customer_phone)
+            saved_phone = norm_phone or (
+                payload.customer_phone.strip()
+                if payload.customer_phone and payload.customer_phone.strip() != "POS"
+                else "POS"
+            )
+            customer_name = payload.customer_name or (
+                f"Стіл {payload.table_number}" if payload.table_number else "Client"
+            )
+
+            # Перевіряємо зареєстрованого користувача (для списання бонусів)
+            if norm_phone:
+                customer_user = await BonusService.find_user_by_phone_or_tg(conn, phone=norm_phone)
                 if customer_user:
                     customer_tg_id = customer_user.get("telegram_id")
-                    if payload.bonus_spent > 0:
+                    if is_paid and payload.bonus_spent > 0:
                         max_can_spend = min(
                             int(price_after_discount),
                             int(customer_user.get("bonus_balance") or 0),
@@ -446,8 +201,8 @@ async def create_pos_order(
                 """,
                 customer_tg_id,
                 payload.fulfillment_type,
-                payload.customer_name or (f"Стіл {payload.table_number}" if payload.table_number else "Гість"),
-                payload.customer_phone or "POS",
+                customer_name,
+                saved_phone,
                 payload.payment_method,
                 payload.comment,
                 final_total,
@@ -513,7 +268,12 @@ async def create_pos_order(
     # Сповіщення в Telegram менеджерам
     summary_items = ", ".join(f"{it['product_name']} ×{it['qty']}" for it in order_items_data)
     type_str = f"В закладі (Стіл #{payload.table_number})" if payload.fulfillment_type == "dine_in" else "Takeaway (З собою)"
-    pay_str = "Готівка" if payload.payment_method == "cash" else "Картка (термінал)"
+    if payload.payment_method == "cash":
+        pay_str = "Готівка"
+    elif payload.payment_method == "card":
+        pay_str = "Картка (термінал)"
+    else:
+        pay_str = f"Змішана (Готівка: {payload.cash_amount or 0:.2f} ₴, Картка: {payload.card_amount or 0:.2f} ₴)"
 
     tg_text = (
         f"⚡ <b>Нове POS-замовлення #{order_id}</b>\n\n"
@@ -555,6 +315,7 @@ async def create_pos_order(
 async def list_pos_orders(
     location_id: int = Query(..., description="ID закладу"),
     limit: int = Query(30, ge=1, le=100),
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Список останніх замовлень на POS для перегляду чеків та статусів."""
@@ -566,13 +327,7 @@ async def list_pos_orders(
                    o.bonus_spent, COALESCE(o.discount_percent, 0) AS discount_percent,
                    o.comment, o.contact_phone, o.contact_name,
                    o.cancel_reason,
-                   to_char(o.created_at, 'HH24:MI') AS time_str,
-                   COALESCE(
-                       (SELECT string_agg(oi.product_name || ' ×' || oi.qty, ', ')
-                        FROM order_items oi
-                        JOIN order_groups g ON g.id = oi.order_group_id
-                        WHERE g.order_id = o.id), ''
-                   ) AS items_summary
+                   to_char(o.created_at, 'HH24:MI') AS time_str
             FROM orders o
             JOIN order_groups og ON og.order_id = o.id
             WHERE og.location_id = $1
@@ -604,7 +359,9 @@ async def list_pos_orders(
         result = []
         for r in rows:
             d = dict(r)
-            d["items"] = items_by_order.get(r["id"], [])
+            items = items_by_order.get(r["id"], [])
+            d["items"] = items
+            d["items_summary"] = ", ".join(f"{it['product_name']} ×{it['qty']}" for it in items)
             result.append(d)
 
         return result
@@ -613,6 +370,7 @@ async def list_pos_orders(
 @router.patch("/order-items/{item_id}/toggle-served")
 async def toggle_item_served(
     item_id: int,
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Перемикає статус 'Подано/Винесено' для окремої страви в замовленні."""
@@ -631,6 +389,7 @@ async def add_items_to_pos_order(
     order_id: int,
     payload: PosAddItemsIn,
     background_tasks: BackgroundTasks,
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Динамічно додає нові позиції або збільшує кількість у відкритому замовленні столу."""
@@ -725,7 +484,7 @@ async def add_items_to_pos_order(
                                 "option_group_name": c["info"]["group_name"],
                                 "option_name": c["info"]["option_name"],
                                 "price_delta": float(c["info"]["price_delta"]),
-                                "qty": c["qty"],
+                                "qty": c["qty"] * it.qty,
                             }
                         )
 
@@ -806,6 +565,7 @@ async def close_pos_table_order(
     order_id: int,
     payload: PosCloseTableIn,
     background_tasks: BackgroundTasks,
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Розрахунок та закриття столу (оплата після обслуговування)."""
@@ -822,8 +582,12 @@ async def close_pos_table_order(
             raise HTTPException(status_code=400, detail="Цей стіл вже розраховано")
 
         current_total = float(order["total_price"])
-        customer_phone = payload.customer_phone or order["contact_phone"]
-        customer_name = payload.customer_name or order["contact_name"]
+        raw_phone = payload.customer_phone or order["contact_phone"]
+        norm_phone = standardize_phone(raw_phone)
+        saved_phone = norm_phone or (
+            raw_phone.strip() if raw_phone and raw_phone.strip() != "POS" else None
+        )
+        customer_name = payload.customer_name or order["contact_name"] or "Client"
 
         # Знижка на замовлення
         discount_pct = payload.discount_percent if payload.discount_percent in (3, 5, 10, 15, 30, 50) else 0
@@ -832,12 +596,8 @@ async def close_pos_table_order(
 
         customer_user = None
         bonus_spent = 0
-        if customer_phone and customer_phone != "POS":
-            customer_user = await BonusService.get_or_create_user_for_order(
-                conn,
-                phone=customer_phone,
-                full_name=customer_name or "Гість",
-            )
+        if norm_phone:
+            customer_user = await BonusService.find_user_by_phone_or_tg(conn, phone=norm_phone)
             if customer_user and payload.bonus_spent > 0:
                 max_spend = min(
                     int(price_after_discount),
@@ -862,13 +622,18 @@ async def close_pos_table_order(
             """
                 UPDATE orders
                 SET payment_method = $1, is_paid = true, status = 'completed',
-                    total_price = $2, bonus_spent = $3, discount_percent = $4, updated_at = now()
-                WHERE id = $5
+                    total_price = $2, bonus_spent = $3, discount_percent = $4,
+                    contact_phone = COALESCE($5, contact_phone),
+                    contact_name = COALESCE($6, contact_name),
+                    updated_at = now()
+                WHERE id = $7
                 """,
             payload.payment_method,
             final_total,
             bonus_spent,
             discount_pct,
+            saved_phone,
+            customer_name,
             order_id,
         )
         await conn.execute(
@@ -883,7 +648,12 @@ async def close_pos_table_order(
             logger.warning("Помилка нарахування бонусів при закритті столу #%s: %s", order_id, exc)
 
     # Сповіщення про закриття столу
-    pay_str = "Готівка" if payload.payment_method == "cash" else "Картка (термінал)"
+    if payload.payment_method == "cash":
+        pay_str = "Готівка"
+    elif payload.payment_method == "card":
+        pay_str = "Картка (термінал)"
+    else:
+        pay_str = f"Змішана (Готівка: {payload.cash_amount or 0:.2f} ₴, Картка: {payload.card_amount or 0:.2f} ₴)"
     table_str = f"Стіл #{order['table_number']}" if order["table_number"] else f"Замовлення #{order_id}"
     tg_text = (
         f"🏁 <b>{table_str} розраховано та закрито</b>\n\n"
@@ -915,6 +685,7 @@ async def close_pos_table_order(
 async def update_pos_order_status(
     order_id: int,
     status_val: str = Query(..., regex="^(ready|completed|cancelled)$"),
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Оновлення статусу замовлення з POS-терміналу (готове / видане / скасоване)."""
@@ -947,6 +718,7 @@ async def update_pos_order_status(
 async def remove_item_from_pos_order(
     order_id: int,
     item_id: int,
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Видаляє окрему страву з відкритого замовлення столу та перераховує чек."""
@@ -1015,6 +787,7 @@ async def update_item_qty_in_pos_order(
     order_id: int,
     item_id: int,
     payload: PosOrderItemUpdateQtyIn,
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Змінює кількість порцій страви у відкритому чеку з перерахунком суми."""
@@ -1084,6 +857,7 @@ async def cancel_pos_order(
     order_id: int,
     payload: PosOrderCancelIn,
     background_tasks: BackgroundTasks,
+    staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Повне скасування замовлення/столу з обов'язковим зазначенням причини."""
@@ -1169,279 +943,3 @@ async def cancel_pos_order(
 # -------------------------------------------------------------------------
 
 
-@router.get("/shifts/current")
-async def get_current_shift(
-    location_id: int,
-    pool: asyncpg.Pool = Depends(get_pool),
-):
-    """Отримує поточну відкриту зміну для закладу з розрахованими показниками."""
-    async with pool.acquire() as conn:
-        shift = await conn.fetchrow(
-            """
-            SELECT id, location_id, opened_by_name, closed_by_name,
-                   to_char(opened_at, 'DD.MM.YYYY HH24:MI') AS opened_at_str,
-                   opened_at, closed_at, status, opening_cash::float AS opening_cash,
-                   closing_cash_actual::float AS closing_cash_actual,
-                   cash_inflow::float AS cash_inflow, cash_outflow::float AS cash_outflow,
-                   notes
-            FROM pos_shifts
-            WHERE location_id = $1 AND status = 'open'
-            ORDER BY id DESC LIMIT 1
-            """,
-            location_id,
-        )
-        if not shift:
-            return {"is_open": False, "shift": None}
-
-        shift_id = shift["id"]
-        stats = await conn.fetchrow(
-            """
-            SELECT
-                COUNT(id) AS orders_count,
-                COALESCE(SUM(CASE WHEN is_paid = true AND status != 'cancelled' THEN total_price ELSE 0 END), 0)::float AS total_revenue,
-                COALESCE(SUM(CASE WHEN is_paid = true AND status != 'cancelled' AND payment_method = 'cash' THEN total_price ELSE 0 END), 0)::float AS cash_revenue,
-                COALESCE(SUM(CASE WHEN is_paid = true AND status != 'cancelled' AND payment_method = 'card' THEN total_price ELSE 0 END), 0)::float AS card_revenue,
-                COALESCE(SUM(CASE WHEN is_paid = true AND status != 'cancelled' THEN bonus_spent ELSE 0 END), 0)::float AS bonus_spent_total
-            FROM orders
-            WHERE shift_id = $1
-            """,
-            shift_id,
-        )
-
-        opening_cash = shift["opening_cash"]
-        cash_in = shift["cash_inflow"]
-        cash_out = shift["cash_outflow"]
-        cash_rev = stats["cash_revenue"] if stats else 0.0
-        expected_cash = round(opening_cash + cash_rev + cash_in - cash_out, 2)
-
-        data = dict(shift)
-        data.update(dict(stats) if stats else {})
-        data["closing_cash_expected"] = expected_cash
-
-        # Також повертаємо список останніх службових операцій зміни
-        cash_ops = await conn.fetch(
-            """
-            SELECT id, staff_name, operation_type, amount::float AS amount, reason,
-                   to_char(created_at, 'HH24:MI') AS time_str
-            FROM pos_cash_operations
-            WHERE shift_id = $1
-            ORDER BY id DESC LIMIT 20
-            """,
-            shift_id,
-        )
-        data["cash_operations"] = [dict(op) for op in cash_ops]
-
-        return {"is_open": True, "shift": data}
-
-
-@router.post("/shifts/open")
-async def open_shift(
-    payload: PosShiftOpenIn,
-    pool: asyncpg.Pool = Depends(get_pool),
-):
-    """Відкриває нову касову зміну для закладу."""
-    async with pool.acquire() as conn:
-        existing = await conn.fetchval(
-            "SELECT id FROM pos_shifts WHERE location_id = $1 AND status = 'open'",
-            payload.location_id,
-        )
-        if existing:
-            raise HTTPException(status_code=400, detail="Зміна для цього закладу вже відкрита")
-
-        shift_id = await conn.fetchval(
-            """
-            INSERT INTO pos_shifts (location_id, opened_by_id, opened_by_name, opening_cash, notes, status)
-            VALUES ($1, $2, $3, $4, $5, 'open')
-            RETURNING id
-            """,
-            payload.location_id,
-            payload.opened_by_id,
-            payload.opened_by_name,
-            payload.opening_cash,
-            payload.notes,
-        )
-        return {"success": True, "shift_id": shift_id, "status": "open"}
-
-
-@router.post("/shifts/cash-op")
-async def add_cash_operation(
-    payload: PosShiftCashOpIn,
-    pool: asyncpg.Pool = Depends(get_pool),
-):
-    """Службове внесення або службове вилучення готівки в касі."""
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            shift = await conn.fetchrow(
-                "SELECT id FROM pos_shifts WHERE location_id = $1 AND status = 'open' FOR UPDATE",
-                payload.location_id,
-            )
-            if not shift:
-                raise HTTPException(status_code=400, detail="Немає відкритої зміни")
-
-            shift_id = shift["id"]
-            await conn.execute(
-                """
-                INSERT INTO pos_cash_operations (shift_id, location_id, staff_name, operation_type, amount, reason)
-                VALUES ($1, $2, $3, $4, $5, $6)
-                """,
-                shift_id,
-                payload.location_id,
-                payload.staff_name,
-                payload.operation_type,
-                payload.amount,
-                payload.reason,
-            )
-
-            if payload.operation_type == "cash_in":
-                await conn.execute(
-                    "UPDATE pos_shifts SET cash_inflow = cash_inflow + $1 WHERE id = $2",
-                    payload.amount,
-                    shift_id,
-                )
-            else:
-                await conn.execute(
-                    "UPDATE pos_shifts SET cash_outflow = cash_outflow + $1 WHERE id = $2",
-                    payload.amount,
-                    shift_id,
-                )
-
-            return {
-                "success": True,
-                "shift_id": shift_id,
-                "operation_type": payload.operation_type,
-                "amount": payload.amount,
-            }
-
-
-@router.post("/shifts/close")
-async def close_shift(
-    payload: PosShiftCloseIn,
-    background_tasks: BackgroundTasks,
-    pool: asyncpg.Pool = Depends(get_pool),
-):
-    """Закриває касову зміну (Z-звіт), фіксує фактичну готівку та сповіщає менеджерів."""
-    settings = get_settings()
-
-    async with pool.acquire() as conn:
-        async with conn.transaction():
-            shift = await conn.fetchrow(
-                """
-                SELECT s.*, l.name AS location_name
-                FROM pos_shifts s
-                JOIN locations l ON l.id = s.location_id
-                WHERE s.location_id = $1 AND s.status = 'open' FOR UPDATE
-                """,
-                payload.location_id,
-            )
-            if not shift:
-                raise HTTPException(status_code=400, detail="Немає відкритої зміни для закриття")
-
-            # Перевіряємо, чи немає незакритих столів
-            unclosed_tables = await conn.fetchval(
-                """
-                SELECT COUNT(*) FROM orders o
-                JOIN order_groups og ON og.order_id = o.id
-                WHERE og.location_id = $1 AND o.fulfillment_type = 'dine_in'
-                  AND o.is_paid = false AND o.status != 'cancelled'
-                """,
-                payload.location_id,
-            )
-            if unclosed_tables > 0:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Неможливо закрити зміну: є {unclosed_tables} незакритих столів! Спочатку закрийте або скасуйте їх.",
-                )
-
-            shift_id = shift["id"]
-            stats = await conn.fetchrow(
-                """
-                SELECT
-                    COUNT(id) AS orders_count,
-                    COALESCE(SUM(CASE WHEN is_paid = true AND status != 'cancelled' THEN total_price ELSE 0 END), 0)::float AS total_revenue,
-                    COALESCE(SUM(CASE WHEN is_paid = true AND status != 'cancelled' AND payment_method = 'cash' THEN total_price ELSE 0 END), 0)::float AS cash_revenue,
-                    COALESCE(SUM(CASE WHEN is_paid = true AND status != 'cancelled' AND payment_method = 'card' THEN total_price ELSE 0 END), 0)::float AS card_revenue,
-                    COALESCE(SUM(CASE WHEN is_paid = true AND status != 'cancelled' THEN bonus_spent ELSE 0 END), 0)::float AS bonus_spent_total
-                FROM orders
-                WHERE shift_id = $1
-                """,
-                shift_id,
-            )
-
-            opening_cash = float(shift["opening_cash"])
-            cash_in = float(shift["cash_inflow"])
-            cash_out = float(shift["cash_outflow"])
-            cash_rev = float(stats["cash_revenue"])
-            card_rev = float(stats["card_revenue"])
-            total_rev = float(stats["total_revenue"])
-            orders_cnt = int(stats["orders_count"])
-            bonus_total = float(stats["bonus_spent_total"])
-            expected_cash = round(opening_cash + cash_rev + cash_in - cash_out, 2)
-            actual_cash = payload.closing_cash_actual
-            cash_diff = round(actual_cash - expected_cash, 2)
-
-            await conn.execute(
-                """
-                UPDATE pos_shifts
-                SET status = 'closed', closed_at = now(), closed_by_id = $1, closed_by_name = $2,
-                    closing_cash_actual = $3, closing_cash_expected = $4,
-                    total_orders_count = $5, total_revenue = $6, cash_revenue = $7,
-                    card_revenue = $8, bonus_spent_total = $9, notes = $10, updated_at = now()
-                WHERE id = $11
-                """,
-                payload.closed_by_id,
-                payload.closed_by_name,
-                actual_cash,
-                expected_cash,
-                orders_cnt,
-                total_rev,
-                cash_rev,
-                card_rev,
-                bonus_total,
-                payload.notes,
-                shift_id,
-            )
-
-    # Формування сповіщення Z-звіту в Telegram
-    diff_str = f"+{cash_diff:.2f}" if cash_diff > 0 else f"{cash_diff:.2f}"
-    diff_line = (
-        f"⚖️ <b>Різниця каси:</b> {diff_str} грн\n"
-        if cash_diff != 0
-        else "⚖️ <b>Каса зійшлася ідеально (0 грн)</b>\n"
-    )
-    tg_text = (
-        f"🏁 <b>Касова зміна #{shift_id} ЗАКРИТА (Z-звіт)</b>\n\n"
-        f"🏢 <b>Заклад:</b> {shift['location_name']}\n"
-        f"👤 <b>Закрив:</b> {payload.closed_by_name}\n"
-        f"🧾 <b>Чеків за зміну:</b> {orders_cnt}\n"
-        f"💰 <b>Загальний виторг:</b> {total_rev:.2f} грн\n"
-        f"  ▫️ Готівка: {cash_rev:.2f} грн\n"
-        f"  ▫️ Термінал (картка): {card_rev:.2f} грн\n"
-        f"  ▫️ Бонуси: {bonus_total:.2f} ₴\n"
-        f"📥 <b>Службові внесення:</b> +{cash_in:.2f} грн\n"
-        f"📤 <b>Службові вилучення:</b> -{cash_out:.2f} грн\n"
-        f"💵 <b>Очікувана готівка:</b> {expected_cash:.2f} грн\n"
-        f"💵 <b>Фактична готівка:</b> {actual_cash:.2f} грн\n"
-        f"{diff_line}"
-    )
-    if payload.notes:
-        tg_text += f"💬 <i>{html.escape(payload.notes)}</i>\n"
-
-    if settings.bot_token and settings.manager_chat_id:
-        background_tasks.add_task(
-            send_telegram_message,
-            token=settings.bot_token,
-            chat_id=settings.manager_chat_id,
-            text=tg_text,
-        )
-
-    return {
-        "success": True,
-        "shift_id": shift_id,
-        "orders_count": orders_cnt,
-        "total_revenue": total_rev,
-        "cash_revenue": cash_rev,
-        "card_revenue": card_rev,
-        "expected_cash": expected_cash,
-        "actual_cash": actual_cash,
-        "difference": cash_diff,
-    }
