@@ -4,12 +4,27 @@ from typing import Any
 
 from src.db.connection import get_pool
 from src.services.telegram_client import (
+    edit_telegram_message,
     edit_telegram_reply_markup,
     send_telegram_message,
     send_telegram_message_id,
 )
 
 logger = logging.getLogger(__name__)
+
+STATUS_TITLES = {
+    "pending_moderation": "⏳ Очікує підтвердження",
+    "confirmed": "✅ Підтверджено",
+    "in_progress": "👨‍🍳 Готується",
+    "cooking": "👨‍🍳 Готується",
+    "ready": "🛍️ Готове",
+    "ready_for_pickup": "🛍️ Готове",
+    "on_the_way": "🛵 В дорозі",
+    "delivering": "🛵 В дорозі",
+    "completed": "🏁 Виконано",
+    "rejected": "❌ Відхилено",
+    "cancelled": "🚫 Скасовано",
+}
 
 
 class OrderNotifier:
@@ -246,38 +261,136 @@ class OrderNotifier:
             rows = [[{"text": "✏️ Переглянути в додатку", "url": app_link}]]
         return {"inline_keyboard": rows}
 
+    @staticmethod
+    async def fetch_manager_order_data(conn: Any, order_id: int) -> dict[str, Any] | None:
+        """Збирає з БД дані замовлення у форматі, який приймає build_manager_notification."""
+        order = await conn.fetchrow(
+            """
+            SELECT o.id, o.status, o.telegram_id, o.fulfillment_type, o.delivery_address,
+                   o.contact_name, o.contact_phone, o.payment_method, o.scheduled_time,
+                   o.comment, o.total_price, o.bonus_spent,
+                   u.admin_note, u.is_phone_verified
+            FROM orders o
+            LEFT JOIN users u ON u.telegram_id = o.telegram_id
+            WHERE o.id = $1
+            """,
+            order_id,
+        )
+        if not order:
+            return None
+
+        item_rows = await conn.fetch(
+            """
+            SELECT oi.id, oi.product_name, oi.variant_label, oi.qty, oi.subtotal, loc.name AS loc_name
+            FROM order_items oi
+            JOIN order_groups g ON g.id = oi.order_group_id
+            LEFT JOIN locations loc ON loc.id = g.location_id
+            WHERE g.order_id = $1
+            ORDER BY oi.id
+            """,
+            order_id,
+        )
+        opt_rows = await conn.fetch(
+            """
+            SELECT oio.order_item_id, oio.option_name, oio.qty
+            FROM order_item_options oio
+            JOIN order_items oi ON oi.id = oio.order_item_id
+            JOIN order_groups g ON g.id = oi.order_group_id
+            WHERE g.order_id = $1
+            ORDER BY oio.id
+            """,
+            order_id,
+        )
+        options_by_item: dict[int, list[dict[str, Any]]] = {}
+        for o in opt_rows:
+            options_by_item.setdefault(o["order_item_id"], []).append(
+                {"name": o["option_name"], "qty": o["qty"]}
+            )
+
+        location_names = list(dict.fromkeys(r["loc_name"] for r in item_rows if r["loc_name"]))
+        return {
+            "status": order["status"],
+            "location_name": ", ".join(location_names) or "—",
+            "contact_name": order["contact_name"],
+            "contact_phone": order["contact_phone"],
+            "fulfillment_type": order["fulfillment_type"],
+            "delivery_address": order["delivery_address"],
+            "payment_method": order["payment_method"],
+            "scheduled_time": order["scheduled_time"],
+            "comment": order["comment"],
+            "total_price": float(order["total_price"]),
+            "bonus_spent": order["bonus_spent"] or 0,
+            "items": [
+                {
+                    "product_name": r["product_name"],
+                    "variant_label": r["variant_label"],
+                    "qty": r["qty"],
+                    "subtotal": float(r["subtotal"]),
+                    "options": options_by_item.get(r["id"], []),
+                }
+                for r in item_rows
+            ],
+            "admin_note": order["admin_note"],
+            "telegram_id": order["telegram_id"],
+            "is_phone_verified": bool(order["is_phone_verified"]),
+        }
+
     @classmethod
-    async def sync_manager_message(cls, order_id: int, status: str, settings: Any) -> bool:
+    async def sync_manager_message(
+        cls, order_id: int, status: str | None, settings: Any
+    ) -> bool:
         """
-        Оновлює кнопки в групі менеджерів під поточний статус замовлення.
-        Викликається після зміни статусу з адмін-панелі, де сам бот не натискали.
+        Оновлює повідомлення в групі менеджерів (текст зі складом, сумою, часом і статусом
+        та кнопки) під актуальні дані замовлення. Викликається після змін з адмін-панелі
+        чи POS, де сам бот не натискали. status=None — взяти поточний статус із БД.
         """
         if not getattr(settings, "bot_token", None):
             return False
         try:
             async with get_pool().acquire() as conn:
                 row = await conn.fetchrow(
-                    """
-                    SELECT manager_chat_id, manager_message_id, fulfillment_type
-                    FROM orders WHERE id = $1
-                    """,
+                    "SELECT manager_chat_id, manager_message_id FROM orders WHERE id = $1",
                     order_id,
                 )
+                if not row or not row["manager_chat_id"] or not row["manager_message_id"]:
+                    return False  # повідомлення не надсилалось (старе замовлення або чат вимкнено)
+                data = await cls.fetch_manager_order_data(conn, order_id)
         except Exception as exc:
-            logger.warning("Не вдалося прочитати message_id замовлення #%s: %s", order_id, exc)
+            logger.warning("Не вдалося прочитати дані замовлення #%s: %s", order_id, exc)
             return False
-        if not row or not row["manager_chat_id"] or not row["manager_message_id"]:
-            return False  # повідомлення не надсилалось (старе замовлення або чат вимкнено)
+        if not data:
+            return False
 
+        current_status = status or data["status"]
         keyboard = cls.build_status_keyboard(
-            order_id, status, row["fulfillment_type"], settings
+            order_id, current_status, data["fulfillment_type"], settings
         )
-        return await edit_telegram_reply_markup(
+
+        try:
+            text, _ = cls.build_manager_notification(order_id, data, settings)
+        except Exception as exc:
+            logger.warning("Не вдалося зібрати текст сповіщення #%s: %s", order_id, exc)
+            return await edit_telegram_reply_markup(
+                settings.bot_token, row["manager_chat_id"], row["manager_message_id"], keyboard
+            )
+
+        if current_status != "pending_moderation":
+            title = STATUS_TITLES.get(current_status, current_status)
+            text = f"{text}\n\n📌 <b>Поточний статус:</b> {title}"
+
+        ok = await edit_telegram_message(
             settings.bot_token,
             row["manager_chat_id"],
             row["manager_message_id"],
-            keyboard,
+            text,
+            reply_markup=keyboard,
         )
+        if not ok:
+            # Хоча б кнопки мають відповідати статусу
+            ok = await edit_telegram_reply_markup(
+                settings.bot_token, row["manager_chat_id"], row["manager_message_id"], keyboard
+            )
+        return ok
 
     @staticmethod
     def build_customer_notification(

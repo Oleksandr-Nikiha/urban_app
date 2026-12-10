@@ -59,35 +59,95 @@ class TestStatusKeyboard:
         assert any("url" in b for b in _flat(kb))
 
 
+DATA = {
+    "status": "confirmed",
+    "location_name": "Заклад",
+    "contact_name": "Тест",
+    "contact_phone": "+380000000000",
+    "fulfillment_type": "pickup",
+    "delivery_address": None,
+    "payment_method": "cash",
+    "scheduled_time": None,
+    "comment": None,
+    "total_price": 350.0,
+    "bonus_spent": 0,
+    "items": [
+        {"product_name": "Піца", "variant_label": "30 см", "qty": 1, "subtotal": 250.0, "options": []},
+        {"product_name": "Кола", "variant_label": "0.5", "qty": 1, "subtotal": 100.0, "options": []},
+    ],
+    "admin_note": None,
+    "telegram_id": None,
+    "is_phone_verified": False,
+}
+
+
 class TestSyncManagerMessage:
-    async def test_edits_stored_message_with_new_keyboard(self):
-        pool, _ = _fake_pool(
-            {"manager_chat_id": -100500, "manager_message_id": 77, "fulfillment_type": "pickup"}
-        )
+    async def test_edits_text_and_keyboard_with_fresh_data(self):
+        pool, _ = _fake_pool({"manager_chat_id": -100500, "manager_message_id": 77})
         with (
             patch("src.services.order_notifier.get_pool", return_value=pool),
+            patch.object(
+                OrderNotifier, "fetch_manager_order_data", new=AsyncMock(return_value=dict(DATA))
+            ),
             patch(
-                "src.services.order_notifier.edit_telegram_reply_markup",
+                "src.services.order_notifier.edit_telegram_message",
                 new=AsyncMock(return_value=True),
             ) as edit,
         ):
             ok = await OrderNotifier.sync_manager_message(5, "confirmed", SETTINGS)
 
         assert ok is True
-        args = edit.await_args.args
-        assert args[0] == "123:TEST"
-        assert args[1] == -100500
-        assert args[2] == 77
-        assert "order:status:5:in_progress" in _callbacks(args[3])
+        args, kwargs = edit.await_args
+        assert args[:3] == ("123:TEST", -100500, 77)
+        text = args[3]
+        assert "350.00" in text  # актуальна сума
+        assert "Кола" in text  # нова позиція
+        assert "Підтверджено" in text  # рядок статусу
+        assert "order:status:5:in_progress" in _callbacks(kwargs["reply_markup"])
+
+    async def test_status_none_uses_status_from_db(self):
+        pool, _ = _fake_pool({"manager_chat_id": -100500, "manager_message_id": 77})
+        data = dict(DATA, status="in_progress")
+        with (
+            patch("src.services.order_notifier.get_pool", return_value=pool),
+            patch.object(OrderNotifier, "fetch_manager_order_data", new=AsyncMock(return_value=data)),
+            patch(
+                "src.services.order_notifier.edit_telegram_message",
+                new=AsyncMock(return_value=True),
+            ) as edit,
+        ):
+            await OrderNotifier.sync_manager_message(5, None, SETTINGS)
+
+        assert "Готується" in edit.await_args.args[3]
+        assert "order:status:5:ready" in _callbacks(edit.await_args.kwargs["reply_markup"])
+
+    async def test_falls_back_to_keyboard_only_when_text_edit_fails(self):
+        pool, _ = _fake_pool({"manager_chat_id": -100500, "manager_message_id": 77})
+        with (
+            patch("src.services.order_notifier.get_pool", return_value=pool),
+            patch.object(
+                OrderNotifier, "fetch_manager_order_data", new=AsyncMock(return_value=dict(DATA))
+            ),
+            patch(
+                "src.services.order_notifier.edit_telegram_message",
+                new=AsyncMock(return_value=False),
+            ),
+            patch(
+                "src.services.order_notifier.edit_telegram_reply_markup",
+                new=AsyncMock(return_value=True),
+            ) as edit_kb,
+        ):
+            ok = await OrderNotifier.sync_manager_message(5, "confirmed", SETTINGS)
+
+        assert ok is True
+        edit_kb.assert_awaited_once()
 
     async def test_skips_when_no_message_stored(self):
-        pool, _ = _fake_pool(
-            {"manager_chat_id": None, "manager_message_id": None, "fulfillment_type": "pickup"}
-        )
+        pool, _ = _fake_pool({"manager_chat_id": None, "manager_message_id": None})
         with (
             patch("src.services.order_notifier.get_pool", return_value=pool),
             patch(
-                "src.services.order_notifier.edit_telegram_reply_markup", new=AsyncMock()
+                "src.services.order_notifier.edit_telegram_message", new=AsyncMock()
             ) as edit,
         ):
             ok = await OrderNotifier.sync_manager_message(5, "confirmed", SETTINGS)
@@ -100,11 +160,49 @@ class TestSyncManagerMessage:
         with (
             patch("src.services.order_notifier.get_pool", return_value=pool),
             patch(
-                "src.services.order_notifier.edit_telegram_reply_markup", new=AsyncMock()
+                "src.services.order_notifier.edit_telegram_message", new=AsyncMock()
             ) as edit,
         ):
             assert await OrderNotifier.sync_manager_message(5, "confirmed", SETTINGS) is False
         edit.assert_not_awaited()
+
+
+class TestFetchManagerOrderData:
+    async def test_assembles_items_options_and_locations(self):
+        conn = MagicMock()
+        conn.fetchrow = AsyncMock(
+            return_value={
+                "id": 5, "status": "confirmed", "telegram_id": 1, "fulfillment_type": "pickup",
+                "delivery_address": None, "contact_name": "Тест", "contact_phone": "+380",
+                "payment_method": "cash", "scheduled_time": None, "comment": None,
+                "total_price": 350, "bonus_spent": None, "admin_note": None,
+                "is_phone_verified": True,
+            }
+        )
+        conn.fetch = AsyncMock(
+            side_effect=[
+                [
+                    {"id": 1, "product_name": "Піца", "variant_label": "30", "qty": 1,
+                     "subtotal": 250, "loc_name": "A"},
+                    {"id": 2, "product_name": "Кава", "variant_label": "S", "qty": 2,
+                     "subtotal": 100, "loc_name": "B"},
+                ],
+                [{"order_item_id": 2, "option_name": "Сироп", "qty": 1}],
+            ]
+        )
+        data = await OrderNotifier.fetch_manager_order_data(conn, 5)
+
+        assert data["location_name"] == "A, B"
+        assert data["total_price"] == 350.0
+        assert data["bonus_spent"] == 0
+        assert data["is_phone_verified"] is True
+        assert data["items"][1]["options"] == [{"name": "Сироп", "qty": 1}]
+        assert data["items"][0]["options"] == []
+
+    async def test_returns_none_for_missing_order(self):
+        conn = MagicMock()
+        conn.fetchrow = AsyncMock(return_value=None)
+        assert await OrderNotifier.fetch_manager_order_data(conn, 999) is None
 
 
 class TestStoreMessageId:

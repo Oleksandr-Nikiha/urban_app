@@ -104,6 +104,36 @@ async def send_telegram_message(
     return ok
 
 
+async def edit_telegram_message(
+    bot_token: str,
+    chat_id: int | str,
+    message_id: int,
+    text: str,
+    reply_markup: dict[str, Any] | None = None,
+    parse_mode: str | None = "HTML",
+) -> bool:
+    """Замінює текст (і за потреби клавіатуру) існуючого повідомлення."""
+    client = get_telegram_client()
+    url = f"https://api.telegram.org/bot{bot_token}/editMessageText"
+    payload: dict[str, Any] = {"chat_id": chat_id, "message_id": message_id, "text": text}
+    if parse_mode:
+        payload["parse_mode"] = parse_mode
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup
+    try:
+        resp = await client.post(url, json=payload)
+        if resp.status_code == 200:
+            return True
+        # «message is not modified» — текст уже актуальний, це не помилка
+        if resp.status_code == 400 and "not modified" in resp.text:
+            return True
+        logger.warning("Telegram editMessageText HTTP %s: %s", resp.status_code, resp.text)
+        return False
+    except Exception as exc:
+        logger.warning("Не вдалося оновити текст повідомлення %s/%s: %s", chat_id, message_id, exc)
+        return False
+
+
 async def edit_telegram_reply_markup(
     bot_token: str,
     chat_id: int | str,

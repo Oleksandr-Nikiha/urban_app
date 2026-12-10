@@ -416,14 +416,13 @@ async def update_admin_order(
             elif new_status in ("rejected", "cancelled"):
                 await BonusService.refund_order_bonuses_if_cancelled(conn, order_id)
 
-    if status_changed and new_status:
-        # Кнопки в групі менеджерів мають відповідати новому статусу
-        background_tasks.add_task(
-            OrderNotifier.sync_manager_message,
-            order_id,
-            new_status,
-            get_settings(),
-        )
+    # Повідомлення в групі менеджерів (текст, сума, статус, кнопки) має відповідати змінам
+    background_tasks.add_task(
+        OrderNotifier.sync_manager_message,
+        order_id,
+        new_status if status_changed else None,
+        get_settings(),
+    )
 
     if status_changed and new_status and existing_tg_id:
         settings = get_settings()
