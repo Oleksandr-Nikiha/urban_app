@@ -17,6 +17,7 @@ from src.schemas.pos import (
 )
 from src.schemas.user import standardize_phone
 from src.services.bonus_service import BonusService
+from src.services.order_notifier import OrderNotifier
 from src.services.telegram_client import send_telegram_message
 
 logger = logging.getLogger(__name__)
@@ -684,6 +685,7 @@ async def close_pos_table_order(
 @router.patch("/orders/{order_id}/status")
 async def update_pos_order_status(
     order_id: int,
+    background_tasks: BackgroundTasks,
     status_val: str = Query(..., regex="^(ready|completed|cancelled)$"),
     staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
@@ -706,7 +708,10 @@ async def update_pos_order_status(
             except Exception as exc:
                 logger.warning("Помилка нарахування бонусів для замовлення #%s: %s", order_id, exc)
 
-        return {"success": True, "order_id": order_id, "status": status_val}
+    background_tasks.add_task(
+        OrderNotifier.sync_manager_message, order_id, status_val, get_settings()
+    )
+    return {"success": True, "order_id": order_id, "status": status_val}
 
 
 # -------------------------------------------------------------------------
@@ -908,6 +913,10 @@ async def cancel_pos_order(
                 "UPDATE order_groups SET status = 'cancelled' WHERE order_id = $1",
                 order_id,
             )
+
+    background_tasks.add_task(
+        OrderNotifier.sync_manager_message, order_id, "cancelled", get_settings()
+    )
 
     # Сповіщення в Telegram
     table_str = (

@@ -18,11 +18,43 @@ from src.schemas.admin import (
     AdminOrderUpdateIn,
 )
 from src.services.bonus_service import BonusService
+from src.services.order_notifier import OrderNotifier
 from src.services.telegram_client import send_telegram_message
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def build_client_update_text(order: AdminOrderDetailOut) -> str:
+    """HTML-повідомлення клієнту з актуальним складом, часом і сумою замовлення."""
+    items_text_list = []
+    for g in order.groups:
+        for it in g.items:
+            opts_str = ""
+            if it.options:
+                opts = ", ".join(
+                    f"{html.escape(o.option_name)}" + (f" ×{o.qty}" if o.qty > 1 else "")
+                    for o in it.options
+                )
+                opts_str = f"\n   <i>↳ {opts}</i>"
+            p_name = html.escape(it.product_name)
+            v_label = html.escape(it.variant_label)
+            items_text_list.append(
+                f"• <b>{p_name}</b> ({v_label}) × {it.qty} — {it.subtotal:.2f} ₴{opts_str}"
+            )
+    items_block = "\n".join(items_text_list)
+
+    time_line = f"⏰ <b>Бажаний час:</b> {order.scheduled_time}\n" if order.scheduled_time else ""
+
+    text = (
+        f"📝 <b>Оновлення замовлення #{order.id}</b>\n\n"
+        f"Менеджер оновив деталі вашого замовлення:\n"
+        f"{time_line}"
+        f"📋 <b>Позиції:</b>\n{items_block}\n\n"
+        f"💵 <b>Разом до сплати: {order.total_price:.2f} ₴</b>"
+    )
+    return text
 
 
 @router.get("/orders", response_model=list[AdminOrderListItemOut])
@@ -218,6 +250,15 @@ async def patch_admin_order_status(
             order_id,
         )
 
+    if new_status != old_status:
+        # Кнопки в групі менеджерів мають відповідати новому статусу
+        background_tasks.add_task(
+            OrderNotifier.sync_manager_message,
+            order_id,
+            new_status,
+            get_settings(),
+        )
+
     return AdminOrderStatusPatchOut(
         id=updated["id"],
         status=updated["status"],
@@ -242,6 +283,7 @@ async def update_admin_order(
     existing_scheduled = None
     existing_addr = None
     existing_total = 0.0
+    order_content_changed = False  # склад, час або адреса — про це сповіщаємо клієнта
 
     async with pool.acquire() as conn, conn.transaction():
         existing = await conn.fetchrow(
@@ -262,6 +304,8 @@ async def update_admin_order(
         existing_scheduled = existing["scheduled_time"]
         existing_addr = existing["delivery_address"]
         existing_total = float(existing["total_price"])
+        old_scheduled = existing["scheduled_time"]
+        old_addr = existing["delivery_address"]
 
         group_rows = await conn.fetch(
             "SELECT id, location_id FROM order_groups WHERE order_id = $1", order_id
@@ -285,6 +329,8 @@ async def update_admin_order(
             order_params.append(clean_time)
             order_updates.append(f"scheduled_time = ${len(order_params)}")
             existing_scheduled = clean_time
+            if (clean_time or None) != (old_scheduled or None):
+                order_content_changed = True
 
         if data.status is not None:
             clean_status = data.status.strip()
@@ -317,6 +363,8 @@ async def update_admin_order(
             order_params.append(clean_addr)
             order_updates.append(f"delivery_address = ${len(order_params)}")
             existing_addr = clean_addr
+            if (clean_addr or None) != (old_addr or None):
+                order_content_changed = True
 
         if data.contact_name is not None:
             order_params.append(data.contact_name.strip())
@@ -342,6 +390,45 @@ async def update_admin_order(
                 raise HTTPException(status_code=400, detail="Замовлення не може бути порожнім")
 
             primary_group_id = group_rows[0]["id"]
+
+            old_item_rows = await conn.fetch(
+                """
+                SELECT oi.id, oi.product_name, oi.variant_label, oi.qty, oi.subtotal
+                FROM order_items oi
+                WHERE oi.order_group_id = ANY($1::int[])
+                """,
+                [g["id"] for g in group_rows],
+            )
+            old_opt_rows = await conn.fetch(
+                """
+                SELECT order_item_id, option_name, qty FROM order_item_options
+                WHERE order_item_id = ANY($1::int[])
+                """,
+                [r["id"] for r in old_item_rows],
+            )
+            old_opts: dict[int, list[tuple[str, int]]] = {}
+            for o in old_opt_rows:
+                old_opts.setdefault(o["order_item_id"], []).append((o["option_name"], o["qty"]))
+            old_signature = sorted(
+                (
+                    r["product_name"],
+                    r["variant_label"],
+                    r["qty"],
+                    sorted(old_opts.get(r["id"], [])),
+                )
+                for r in old_item_rows
+            )
+            new_signature = sorted(
+                (
+                    it.product_name,
+                    it.variant_label,
+                    it.qty,
+                    sorted((op.option_name, op.qty) for op in it.options),
+                )
+                for it in data.items
+            )
+            if old_signature != new_signature:
+                order_content_changed = True
 
             await conn.execute(
                 "DELETE FROM order_items WHERE order_group_id = ANY($1::int[])",
@@ -406,6 +493,14 @@ async def update_admin_order(
             elif new_status in ("rejected", "cancelled"):
                 await BonusService.refund_order_bonuses_if_cancelled(conn, order_id)
 
+    # Повідомлення в групі менеджерів (текст, сума, статус, кнопки) має відповідати змінам
+    background_tasks.add_task(
+        OrderNotifier.sync_manager_message,
+        order_id,
+        new_status if status_changed else None,
+        get_settings(),
+    )
+
     if status_changed and new_status and existing_tg_id:
         settings = get_settings()
         if settings.bot_token:
@@ -468,7 +563,21 @@ async def update_admin_order(
                     parse_mode="HTML",
                 )
 
-    return await get_admin_order(order_id, pool, staff)
+    result = await get_admin_order(order_id, pool, staff)
+
+    # Клієнт одразу дізнається, що менеджер змінив склад, час або адресу замовлення
+    if order_content_changed and existing_tg_id:
+        settings = get_settings()
+        if settings.bot_token:
+            background_tasks.add_task(
+                send_telegram_message,
+                bot_token=settings.bot_token,
+                chat_id=existing_tg_id,
+                text=build_client_update_text(result),
+                parse_mode="HTML",
+            )
+
+    return result
 
 
 @router.post("/orders/{order_id}/notify")
@@ -493,32 +602,7 @@ async def notify_order_updated(
             ),
         )
 
-    items_text_list = []
-    for g in order.groups:
-        for it in g.items:
-            opts_str = ""
-            if it.options:
-                opts = ", ".join(
-                    f"{html.escape(o.option_name)}" + (f" ×{o.qty}" if o.qty > 1 else "")
-                    for o in it.options
-                )
-                opts_str = f"\n   <i>↳ {opts}</i>"
-            p_name = html.escape(it.product_name)
-            v_label = html.escape(it.variant_label)
-            items_text_list.append(
-                f"• <b>{p_name}</b> ({v_label}) × {it.qty} — {it.subtotal:.2f} ₴{opts_str}"
-            )
-    items_block = "\n".join(items_text_list)
-
-    time_line = f"⏰ <b>Бажаний час:</b> {order.scheduled_time}\n" if order.scheduled_time else ""
-
-    text = (
-        f"📝 <b>Оновлення замовлення #{order.id}</b>\n\n"
-        f"Менеджер оновив деталі вашого замовлення:\n"
-        f"{time_line}"
-        f"📋 <b>Позиції:</b>\n{items_block}\n\n"
-        f"💵 <b>Разом до сплати: {order.total_price:.2f} ₴</b>"
-    )
+    text = build_client_update_text(order)
 
     background_tasks.add_task(
         send_telegram_message,
