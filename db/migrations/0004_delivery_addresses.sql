@@ -1,5 +1,6 @@
 -- 0004_delivery_addresses.sql
 -- Довідник адрес доставки та адресний стоп-лист для м. Київ.
+-- Зведено з історичних міграцій 0004, 0007, 0015, 0026 (фінальний набір індексів і тригер).
 
 CREATE TABLE IF NOT EXISTS delivery_addresses (
     id          SERIAL PRIMARY KEY,
@@ -13,8 +14,15 @@ CREATE TABLE IF NOT EXISTS delivery_addresses (
     CONSTRAINT uq_delivery_addresses_city_street UNIQUE (city, street)
 );
 
-CREATE INDEX IF NOT EXISTS idx_delivery_addresses_city_active ON delivery_addresses(city, is_active);
 CREATE INDEX IF NOT EXISTS idx_delivery_addresses_street ON delivery_addresses(street);
+-- Index Scan для WHERE lower(city) = lower($1) AND is_active = true ORDER BY sort_order, street
+CREATE INDEX IF NOT EXISTS idx_delivery_addresses_lower_city_active
+    ON delivery_addresses(lower(city), is_active, sort_order ASC, street ASC);
+
+DROP TRIGGER IF EXISTS trg_delivery_addresses_updated_at ON delivery_addresses;
+CREATE TRIGGER trg_delivery_addresses_updated_at
+BEFORE UPDATE ON delivery_addresses
+FOR EACH ROW EXECUTE FUNCTION trg_set_updated_at();
 
 -- Стартовий набір вулиць м. Київ (пілот: Поділ, Печерськ, Центр, Шевченківський)
 INSERT INTO delivery_addresses (city, street, is_active, sort_order)
@@ -51,5 +59,3 @@ VALUES
     ('Київ', 'вул. Волоська', true, 300),
     ('Київ', 'вул. Почайнинська', true, 310)
 ON CONFLICT (city, street) DO NOTHING;
-
-

@@ -1,9 +1,11 @@
 -- 0006_broadcasts.sql
--- Таблиця маркетингових розсилок через Telegram-бота з сегментацією
+-- Маркетингові розсилки через Telegram-бота з сегментацією.
+-- Зведено з історичних міграцій 0006, 0015, 0024: автор необов'язковий і
+-- встановлюється у NULL при видаленні користувача.
 
 CREATE TABLE IF NOT EXISTS broadcasts (
     id                SERIAL PRIMARY KEY,
-    author_id         BIGINT NOT NULL REFERENCES users(telegram_id) ON DELETE RESTRICT,
+    author_id         BIGINT REFERENCES users(telegram_id) ON DELETE SET NULL,
     title             TEXT NOT NULL,
     text              TEXT NOT NULL,
     image_url         TEXT,
@@ -19,3 +21,4 @@ CREATE TABLE IF NOT EXISTS broadcasts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_broadcasts_created_at ON broadcasts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_broadcasts_author_id ON broadcasts(author_id);
