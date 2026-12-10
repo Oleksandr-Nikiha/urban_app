@@ -11,6 +11,10 @@ export interface WebOrderCreatePayload {
   location_id: number;
   fulfillment_type: "delivery" | "pickup";
   delivery_address?: string | null;
+  city?: string | null;
+  street?: string | null;
+  house?: string | null;
+  apartment?: string | null;
   contact_name: string;
   contact_phone: string;
   payment_method: "cash" | "card";

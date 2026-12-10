@@ -155,6 +155,11 @@ export interface UserOut {
   last_name?: string | null;
   phone: string;
   delivery_address?: string | null;
+  city?: string | null;
+  street?: string | null;
+  house?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
   additional_address?: string | null;
   is_phone_verified: boolean;
   bonus_balance: number;
@@ -183,6 +188,11 @@ export interface WebProfileUpdatePayload {
   phone?: string | null;
   full_name?: string | null;
   delivery_address?: string | null;
+  city?: string | null;
+  street?: string | null;
+  house?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
   additional_address?: string | null;
   bonus_balance?: number | null;
 }

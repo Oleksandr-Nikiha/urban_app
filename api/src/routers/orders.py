@@ -16,6 +16,7 @@ from src.schemas.order import (
     RepeatOrderOut,
     WebOrderCreateIn,
 )
+from src.schemas.user import is_phone_change
 from src.services.order_notifier import OrderNotifier
 from src.services.order_service import KYIV_TZ, OrderService
 from src.services.telegram_client import send_telegram_message
@@ -125,29 +126,22 @@ async def get_web_orders_history(
 
     clean_phone = phone.strip() if phone else None
     if not is_staff:
-        user_phone = current_user.get("phone")
+        user_phone = current_user.get("phone") or None
         user_tg = current_user.get("telegram_id")
-        if telegram_id and user_tg and telegram_id != user_tg:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Доступ до історії замовлень іншого користувача заборонено",
-            )
-        if clean_phone and user_phone:
-            from src.schemas.user import normalize_phone
-
-            try:
-                p1 = normalize_phone(clean_phone)
-                p2 = normalize_phone(user_phone)
-            except Exception:
-                p1 = clean_phone
-                p2 = user_phone
-            if p1 != p2 and not (user_tg and telegram_id == user_tg):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Доступ до історії замовлень іншого користувача заборонено",
-                )
-        clean_phone = clean_phone or user_phone
-        telegram_id = telegram_id or user_tg
+        own_tg = bool(user_tg and telegram_id == user_tg)
+        forbidden = HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Доступ до історії замовлень іншого користувача заборонено",
+        )
+        if telegram_id and not own_tg:
+            raise forbidden
+        if clean_phone and not own_tg and (
+            not user_phone or is_phone_change(user_phone, clean_phone)
+        ):
+            raise forbidden
+        # Шукаємо лише за власними даними, а не за параметрами запиту
+        clean_phone = user_phone
+        telegram_id = user_tg
 
     async with pool.acquire() as conn:
         return await OrderService.fetch_web_orders_history(

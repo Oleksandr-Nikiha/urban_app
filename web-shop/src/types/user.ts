@@ -29,6 +29,11 @@ export interface UserOut {
   phone: string;
   is_phone_verified: boolean;
   delivery_address: string | null;
+  city?: string | null;
+  street?: string | null;
+  house?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
   additional_address?: string | null;
   client_code?: string | null;
   bonus_balance: number;
@@ -59,6 +64,11 @@ export interface WebProfileUpdatePayload {
   phone?: string | null;
   full_name?: string | null;
   delivery_address?: string | null;
+  city?: string | null;
+  street?: string | null;
+  house?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
   additional_address?: string | null;
   bonus_balance?: number | null;
 }

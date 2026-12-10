@@ -20,7 +20,7 @@ class PhoneLoginIn(BaseModel):
     full_name: str | None = None
     first_name: str | None = None
     last_name: str | None = None
-    telegram_id: int | None = None
+    telegram_id: int | None = None  # ігнорується сервером: клієнтський ID не є доказом
     password: str | None = None
     code: str | None = None
 
@@ -28,10 +28,15 @@ class PhoneLoginIn(BaseModel):
 class WebProfileUpdateIn(BaseModel):
     """Оновлення профілю клієнта з веб-сайту."""
 
-    telegram_id: int | None = None
+    telegram_id: int | None = None  # ігнорується сервером: клієнтський ID не є доказом
     phone: str | None = None
     full_name: str | None = None
     delivery_address: str | None = None
+    city: str | None = None
+    street: str | None = None
+    house: str | None = None
+    floor: str | None = None
+    apartment: str | None = None
     additional_address: str | None = None
     bonus_balance: int | None = None  # Застаріле поле: ігнорується сервером задля безпеки балансу
 

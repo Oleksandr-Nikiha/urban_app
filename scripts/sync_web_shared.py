@@ -10,7 +10,7 @@
 Джерелом правди є директорія web-shared/.
 Спільні модулі:
 - types: catalog.ts, cart.ts, order.ts, user.ts
-- utils: phone.ts, bonus.ts, productOptions.ts
+- utils: phone.ts, bonus.ts, address.ts, productOptions.ts
 - hooks: useModalBehavior.ts, useScrollSpy.ts
 - api: bonuses.ts
 - context: CartContext.tsx (для сайтів із кошиком)
@@ -35,6 +35,7 @@ SHARED_MAPPINGS = [
     ("types/user.ts", ["web-shop/src/types/user.ts", "web-group/src/types/user.ts"]),
     ("utils/phone.ts", ["web-shop/src/utils/phone.ts", "web-group/src/utils/phone.ts"]),
     ("utils/bonus.ts", ["web-shop/src/utils/bonus.ts", "web-group/src/utils/bonus.ts"]),
+    ("utils/address.ts", ["web-shop/src/utils/address.ts", "web-group/src/utils/address.ts"]),
     ("hooks/useModalBehavior.ts", ["web-shop/src/hooks/useModalBehavior.ts", "web-group/src/hooks/useModalBehavior.ts"]),
     ("api/bonuses.ts", ["web-shop/src/api/bonuses.ts", "web-group/src/api/bonuses.ts"]),
     ("components/cabinet/TelegramLoginWidget.tsx", ["web-shop/src/components/cabinet/TelegramLoginWidget.tsx", "web-group/src/components/cabinet/TelegramLoginWidget.tsx"]),

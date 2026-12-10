@@ -34,10 +34,35 @@ def normalize_phone(val: str) -> str:
     )
 
 
+def is_phone_change(current: str | None, new: str | None) -> bool:
+    """Чи намагаються замінити вже заданий номер на інший."""
+
+    def canon(value: str) -> str:
+        try:
+            return normalize_phone(value)
+        except ValueError:
+            return value.strip()
+
+    return bool(current and new and canon(current) != canon(new))
+
+
+PHONE_LOCKED_DETAIL = (
+    "Номер телефону не можна змінювати після реєстрації. Зверніться до адміністратора закладу."
+)
+VERIFIED_PHONE_LOCKED_DETAIL = (
+    "Верифікований номер телефону не можна змінювати. Зверніться до адміністратора закладу."
+)
+
+
 class RegisterIn(BaseModel):
     full_name: str
     phone: str
     delivery_address: str | None = None
+    city: str | None = None
+    street: str | None = None
+    house: str | None = None
+    floor: str | None = None
+    apartment: str | None = None
     first_name: str | None = None
     last_name: str | None = None
 
@@ -52,6 +77,11 @@ class UserUpdateIn(BaseModel):
     last_name: str | None = None
     phone: str | None = None
     delivery_address: str | None = None
+    city: str | None = None
+    street: str | None = None
+    house: str | None = None
+    floor: str | None = None
+    apartment: str | None = None
     additional_address: str | None = None
 
     @field_validator("phone")
@@ -71,6 +101,11 @@ class UserOut(BaseModel):
     phone: str
     is_phone_verified: bool = False
     delivery_address: str | None = None
+    city: str | None = None
+    street: str | None = None
+    house: str | None = None
+    floor: str | None = None
+    apartment: str | None = None
     additional_address: str | None = None
     client_code: str | None = None
     bonus_balance: int = 0

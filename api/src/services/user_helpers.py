@@ -2,6 +2,7 @@ import asyncpg
 
 from src.config import get_settings
 from src.schemas.user import UserOut
+from src.services.address import parse_address_string
 
 
 def _record_to_dict(row: asyncpg.Record | dict) -> dict:
@@ -43,6 +44,16 @@ def _user_to_out(
     d["bonus_balance"] = int(d.get("bonus_balance") if d.get("bonus_balance") is not None else 50)
     if "is_phone_verified" not in d or d["is_phone_verified"] is None:
         d["is_phone_verified"] = False
+    if d.get("delivery_address") and not d.get("street"):
+        p_city, p_street, p_house, p_floor, p_apt = parse_address_string(d.get("delivery_address"))
+        d.setdefault("city", p_city)
+        d["street"] = p_street
+        if not d.get("house"):
+            d["house"] = p_house
+        if not d.get("floor"):
+            d["floor"] = p_floor
+        if not d.get("apartment"):
+            d["apartment"] = p_apt
     settings = get_settings()
     d["bot_username"] = (
         getattr(settings, "bot_username", "urban_bites_tst_bot") or "urban_bites_tst_bot"

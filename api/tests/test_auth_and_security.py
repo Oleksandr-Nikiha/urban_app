@@ -403,7 +403,7 @@ class TestSecurityVulnerabilityFixes:
         assert "database" in data
         assert "redis" in data
 
-    async def test_update_web_profile_sync_success(self, async_client, mock_db_conn):
+    async def test_update_web_profile_sync_success(self, async_client, mock_db_conn, test_user_data):
         """Перевірка синхронізації номеру телефону та даних з сайту для telegram_id."""
         mock_db_conn.fetchrow.return_value = {
             "id": 1,
@@ -411,7 +411,7 @@ class TestSecurityVulnerabilityFixes:
             "full_name": "Іван Тестовий",
             "first_name": "Іван",
             "last_name": "Тестовий",
-            "phone": "+380509998877",
+            "phone": test_user_data.get("phone"),
             "delivery_address": "просп. Шевченка, 2Д",
             "additional_address": None,
             "is_phone_verified": False,
@@ -421,7 +421,7 @@ class TestSecurityVulnerabilityFixes:
             "/api/auth/web-profile",
             json={
                 "telegram_id": 999888,
-                "phone": "+380509998877",
+                "phone": test_user_data.get("phone"),
                 "full_name": "Іван Тестовий",
                 "delivery_address": "просп. Шевченка, 2Д",
                 "bonus_balance": 999999,  # спроба ін'єкції бонусів
@@ -430,7 +430,7 @@ class TestSecurityVulnerabilityFixes:
         assert resp.status_code == 200
         data = resp.json()
         assert data["telegram_id"] == 999888
-        assert data["phone"] == "+380509998877"
+        assert data["phone"] == test_user_data.get("phone")
         assert data["full_name"] == "Іван Тестовий"
         assert data["bonus_balance"] == 50  # бонуси не змінилися
 
@@ -479,7 +479,7 @@ class TestSecurityVulnerabilityFixes:
         assert res_pwd.status_code == 404
 
     async def test_web_phone_login_success(self, async_client, mock_db_conn):
-        """Прямий вхід через веб-сайт повертає профіль користувача з бонусами URBAN CLUB."""
+        """Наявний акаунт без пароля не віддається анонімно."""
         mock_db_conn.fetchrow.return_value = {
             "id": 15,
             "telegram_id": None,
@@ -496,11 +496,8 @@ class TestSecurityVulnerabilityFixes:
             "/api/auth/phone-login",
             json={"phone": "+380931112233", "full_name": "Іван Тестовий"},
         )
-        assert res_login.status_code == 200
-        data = res_login.json()
-        assert data["id"] == 15
-        assert data["bonus_balance"] == 50
-        assert "auth_token" in data
+        assert res_login.status_code == 401
+        assert "auth_token" not in res_login.json()
 
     async def test_admin_notify_rejects_order_without_telegram(self, async_client, mock_db_conn):
         """Сповіщення відхиляється, якщо замовлення з веб-сайту не має telegram_id."""
@@ -759,9 +756,8 @@ class TestSecurityVulnerabilityFixes:
             "/api/auth/phone-login",
             json={"phone": "+380501112233", "full_name": "Гість"},
         )
-        assert res.status_code == 200
-        data = res.json()
-        assert data["auth_token"] is None
+        assert res.status_code == 401
+        assert "auth_token" not in res.json()
 
     async def test_phone_login_with_password_success_and_failure(
         self, async_client, mock_db_conn

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatWebAddress } from "../../utils/address.ts";
 import type { DeliveryAddress } from "../../types/catalog.ts";
 import type { UserProfile } from "../../types/user.ts";
 import {
@@ -82,9 +83,7 @@ export function ProfileSettingsTab({
     setPhone(formatted);
   };
 
-  const fullDeliveryAddress = [street, house ? `буд. ${house}` : "", apartment ? `кв. ${apartment}` : ""]
-    .filter(Boolean)
-    .join(", ");
+  const fullDeliveryAddress = formatWebAddress(street, house, apartment);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();

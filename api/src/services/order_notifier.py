@@ -95,6 +95,13 @@ class OrderNotifier:
         app_link = f"https://t.me/{bot_username}?startapp=order_{order_id}"
         web_admin_link = f"{mini_app_url.rstrip('/')}/admin?order_id={order_id}"
 
+        bonus_spent = int(order_data.get("bonus_spent") or 0)
+        bonus_line = (
+            f"\n🎁 <b>Списано бонусів:</b> -{bonus_spent} ₴"
+            if bonus_spent > 0
+            else ""
+        )
+
         text = (
             f"📦 <b>Нове замовлення #{order_id}</b>\n"
             f"📍 <b>Заклад:</b> {loc_name}\n"
@@ -102,6 +109,7 @@ class OrderNotifier:
             f"{fulfillment_label}\n"
             f"{time_label}\n"
             f"💰 <b>Оплата:</b> {payment_label}"
+            f"{bonus_line}"
             f"{comment_line}\n\n"
             f"📋 <b>Страви:</b>\n{items_block}\n\n"
             f"💵 <b>Разом до сплати: {order_data['total_price']:.2f} ₴</b>\n\n"

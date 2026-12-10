@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { parseAddressString } from "../../utils/address.ts";
 import { authPhoneLogin } from "../../api/client.ts";
 import { saveSharedProfile, type UserProfile } from "../../types/user.ts";
 import { TelegramLoginWidget, type TelegramUser } from "./TelegramLoginWidget.tsx";
@@ -44,6 +45,7 @@ export function PhoneAuthView({
         full_name: name.trim() || undefined,
       });
 
+      const parsedAddr = parseAddressString(userOut.delivery_address);
       const updated: UserProfile = {
         id: userOut.id,
         name: userOut.full_name || name.trim() || "Клієнт",
@@ -51,10 +53,10 @@ export function PhoneAuthView({
         last_name: userOut.last_name || undefined,
         phone: userOut.phone || phone.trim(),
         telegram_id: userOut.telegram_id,
-        street: userOut.delivery_address || "",
+        street: userOut.street || parsedAddr.street,
         additional_address: userOut.additional_address || "",
-        house: "",
-        apartment: "",
+        house: userOut.house || parsedAddr.house,
+        apartment: userOut.apartment || parsedAddr.apartment,
         bonuses: userOut.bonus_balance || 50,
         client_code: userOut.client_code || `UB-${userOut.id}`,
         is_phone_verified: true,

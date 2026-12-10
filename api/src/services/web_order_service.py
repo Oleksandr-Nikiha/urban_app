@@ -192,6 +192,13 @@ async def create_web_order(
         clean_phone = payload.contact_phone.strip()
         clean_name = payload.contact_name.strip()
 
+        # telegram_id беремо тільки з авторизованої сесії клієнта
+        trusted_tg = (
+            authenticated_user.get("telegram_id")
+            if authenticated_user and "manager_id" not in authenticated_user
+            else None
+        )
+
         user_row = await conn.fetchrow(
             """
             SELECT id, telegram_id, phone, full_name, is_phone_verified
@@ -199,13 +206,13 @@ async def create_web_order(
             WHERE phone = $1 OR (telegram_id IS NOT NULL AND telegram_id = $2)
             """,
             clean_phone,
-            payload.telegram_id,
+            trusted_tg,
         )
 
-        customer_tg_id = payload.telegram_id
+        customer_tg_id = trusted_tg
         if user_row:
             user_dict = dict(user_row)
-            customer_tg_id = user_dict.get("telegram_id") or payload.telegram_id
+            customer_tg_id = trusted_tg or user_dict.get("telegram_id")
             await conn.execute(
                 """
                 UPDATE users
@@ -214,38 +221,30 @@ async def create_web_order(
                         ELSE full_name
                     END,
                     delivery_address = COALESCE(delivery_address, $2),
-                    telegram_id = COALESCE(telegram_id, $3),
-                    is_phone_verified = CASE
-                        WHEN $3 IS NOT NULL THEN true
-                        ELSE is_phone_verified
-                    END,
                     updated_at = now()
-                WHERE id = $4
+                WHERE id = $3
                 """,
                 clean_name,
                 payload.delivery_address,
-                payload.telegram_id,
                 user_dict.get("id"),
             )
         else:
             first_name = clean_name.split(" ", 1)[0] if clean_name else ""
             last_name = clean_name.split(" ", 1)[1] if " " in clean_name else None
-            is_verified = bool(payload.telegram_id)
             await conn.execute(
                 """
                 INSERT INTO users (
                     telegram_id, full_name, first_name, last_name, phone,
                     delivery_address, is_phone_verified, password_hash
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                VALUES ($1, $2, $3, $4, $5, $6, false, $7)
                 """,
-                payload.telegram_id,
+                trusted_tg,
                 clean_name,
                 first_name,
                 last_name,
                 clean_phone,
                 payload.delivery_address,
-                is_verified,
                 None,
             )
 
@@ -384,6 +383,7 @@ async def create_web_order(
         "scheduled_time": clean_scheduled_time,
         "comment": payload.comment,
         "total_price": total_order_price,
+        "bonus_spent": actual_bonus_spent,
         "items": calculated_items,
         "source": payload.source,
         "telegram_id": customer_tg_id,

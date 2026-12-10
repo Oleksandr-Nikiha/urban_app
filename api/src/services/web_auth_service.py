@@ -12,7 +12,14 @@ from src.schemas.auth import (
     WebProfileUpdateIn,
 )
 from src.schemas.bonus import BonusTransactionOut
-from src.schemas.user import UserOut, normalize_phone
+from src.schemas.user import (
+    PHONE_LOCKED_DETAIL,
+    VERIFIED_PHONE_LOCKED_DETAIL,
+    UserOut,
+    is_phone_change,
+    normalize_phone,
+)
+from src.services.address import resolve_address
 from src.services.user_helpers import _sync_user_bonuses, _user_to_out
 
 logger = logging.getLogger(__name__)
@@ -152,32 +159,28 @@ class WebAuthService:
                    delivery_address, additional_address, is_phone_verified, bonus_balance,
                    password_hash, phone_code, phone_code_expires_at
             FROM users
-            WHERE phone = $1 OR phone = $2 OR ($3::bigint IS NOT NULL AND telegram_id = $3)
+            WHERE phone = $1 OR phone = $2
             ORDER BY is_phone_verified DESC, id ASC
             LIMIT 1
             """,
             norm_phone,
             clean_phone,
-            payload.telegram_id,
         )
 
-        # Перевірка пароля або одноразового коду для видачі токена
+        # Перевірка пароля або одноразового коду для видачі токена.
+        # Наявний акаунт без пароля не можна ні відкрити, ні "захопити" новим паролем.
+        no_proof_detail = (
+            "Для цього номера ще немає пароля. Увійдіть через Telegram або "
+            "зверніться до адміністратора закладу."
+        )
         is_authenticated = False
         if payload.password:
-            if existing and existing.get("password_hash"):
+            if existing:
+                if not existing.get("password_hash"):
+                    raise HTTPException(status_code=401, detail=no_proof_detail)
                 if not verify_password(payload.password, existing["password_hash"]):
                     raise HTTPException(status_code=401, detail="Невірний пароль")
-                is_authenticated = True
-            elif existing and not existing.get("password_hash"):
-                pwd_h = hash_password(payload.password)
-                await conn.execute(
-                    "UPDATE users SET password_hash = $1, is_phone_verified = true, updated_at = now() WHERE id = $2",
-                    pwd_h,
-                    existing["id"],
-                )
-                is_authenticated = True
-            else:
-                is_authenticated = True
+            is_authenticated = True
         elif payload.code:
             if existing and existing.get("phone_code"):
                 import datetime
@@ -195,31 +198,32 @@ class WebAuthService:
                 is_authenticated = True
             else:
                 raise HTTPException(status_code=401, detail="Код підтвердження не знайдено або недійсний")
-        elif existing and existing.get("password_hash"):
+        elif existing:
             raise HTTPException(
                 status_code=401,
-                detail="Для входу за цим номером введіть пароль облікового запису",
+                detail=(
+                    "Для входу за цим номером введіть пароль облікового запису"
+                    if existing.get("password_hash")
+                    else no_proof_detail
+                ),
             )
 
         is_real_row = existing and not hasattr(existing, "_mock_return_value")
         if is_real_row:
             needs_name = not existing["first_name"] and first_name
-            needs_tg = not existing["telegram_id"] and payload.telegram_id
-            if needs_name or needs_tg:
+            if needs_name:
                 await conn.execute(
                     """
                     UPDATE users
                     SET full_name = COALESCE(NULLIF($1, ''), full_name),
                         first_name = COALESCE(NULLIF($2, ''), first_name),
                         last_name = COALESCE(NULLIF($3, ''), last_name),
-                        telegram_id = COALESCE($4, telegram_id),
                         updated_at = now()
-                    WHERE id = $5
+                    WHERE id = $4
                     """,
                     full_name,
                     first_name,
                     last_name,
-                    payload.telegram_id,
                     existing["id"],
                 )
                 existing = await conn.fetchrow(
@@ -242,16 +246,14 @@ class WebAuthService:
                 telegram_id, full_name, first_name, last_name, phone,
                 is_phone_verified, bonus_balance, password_hash
             )
-            VALUES ($1, $2, $3, $4, $5, $6, 50, $7)
+            VALUES (NULL, $1, $2, $3, $4, false, 50, $5)
             RETURNING id, telegram_id, full_name, first_name, last_name, phone,
                       delivery_address, additional_address, is_phone_verified, bonus_balance
             """,
-            payload.telegram_id,
             full_name or f"Клієнт {get_settings().loyalty_name}",
             first_name,
             last_name,
             norm_phone,
-            is_authenticated,
             pwd_hash,
         )
         synced = await _sync_user_bonuses(conn, new_row)
@@ -322,11 +324,19 @@ class WebAuthService:
         """Оновлення контактних даних поточного авторизованого клієнта."""
         clean_phone = payload.phone.strip() if payload.phone else None
         clean_name = payload.full_name.strip() if payload.full_name else None
-        clean_addr = payload.delivery_address.strip() if payload.delivery_address else None
+        clean_addr, addr_city, addr_street, addr_house, addr_floor, addr_apt = resolve_address(
+            payload.delivery_address,
+            payload.city,
+            payload.street,
+            payload.house,
+            payload.floor,
+            payload.apartment,
+        )
         clean_add_addr = payload.additional_address.strip() if payload.additional_address else None
 
+        if "manager_id" in current_user:
+            raise HTTPException(status_code=403, detail="Профіль клієнта недоступний персоналу")
         user_id = current_user["id"]
-        telegram_id = payload.telegram_id if payload.telegram_id is not None else current_user.get("telegram_id")
 
         norm_phone = None
         if clean_phone:
@@ -334,6 +344,26 @@ class WebAuthService:
                 norm_phone = normalize_phone(clean_phone)
             except ValueError:
                 norm_phone = clean_phone
+
+        current_phone = current_user.get("phone")
+        if is_phone_change(current_phone, norm_phone):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    VERIFIED_PHONE_LOCKED_DETAIL
+                    if current_user.get("is_phone_verified")
+                    else PHONE_LOCKED_DETAIL
+                ),
+            )
+        if current_phone:
+            norm_phone = None  # заданий номер не переписуємо
+        elif norm_phone and await conn.fetchval(
+            "SELECT 1 FROM users WHERE phone = $1 AND id != $2", norm_phone, user_id
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Цей номер телефону вже прив'язаний до іншого облікового запису.",
+            )
 
         first_name = clean_name.split(" ", 1)[0] if clean_name else current_user.get("first_name")
         last_name = (
@@ -351,11 +381,16 @@ class WebAuthService:
                 last_name = COALESCE($4, last_name),
                 delivery_address = COALESCE($5, delivery_address),
                 additional_address = COALESCE($6, additional_address),
-                telegram_id = COALESCE($7, telegram_id),
+                city = COALESCE($7, city),
+                street = COALESCE($8, street),
+                house = COALESCE($9, house),
+                floor = COALESCE($10, floor),
+                apartment = COALESCE($11, apartment),
                 updated_at = now()
-            WHERE id = $8
+            WHERE id = $12
             RETURNING id, telegram_id, full_name, first_name, last_name, phone,
-                      delivery_address, additional_address, is_phone_verified, bonus_balance
+                      delivery_address, additional_address, is_phone_verified, bonus_balance,
+                      city, street, house, floor, apartment
             """,
             norm_phone,
             clean_name,
@@ -363,7 +398,11 @@ class WebAuthService:
             last_name,
             clean_addr,
             clean_add_addr,
-            telegram_id,
+            addr_city,
+            addr_street,
+            addr_house,
+            addr_floor,
+            addr_apt,
             user_id,
         )
         synced = await _sync_user_bonuses(conn, updated_row or current_user)

@@ -412,6 +412,7 @@ class OrderService:
             "scheduled_time": clean_scheduled_time,
             "comment": payload.comment,
             "total_price": total_order_price,
+            "bonus_spent": actual_bonus_spent,
             "items": calculated_items,
             "admin_note": user.get("admin_note"),
             "telegram_id": telegram_id,

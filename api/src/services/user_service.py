@@ -5,7 +5,15 @@ from fastapi import HTTPException, status
 
 from src.auth.telegram_init_data import validate_init_data
 from src.schemas.bonus import BonusTransactionOut
-from src.schemas.user import RegisterIn, UserOut, UserUpdateIn, normalize_phone
+from src.schemas.user import (
+    PHONE_LOCKED_DETAIL,
+    VERIFIED_PHONE_LOCKED_DETAIL,
+    RegisterIn,
+    UserOut,
+    UserUpdateIn,
+    is_phone_change,
+)
+from src.services.address import resolve_address
 from src.services.user_helpers import _sync_user_bonuses, _user_to_out
 
 logger = logging.getLogger(__name__)
@@ -62,18 +70,15 @@ class UserService:
             "SELECT is_phone_verified, phone FROM users WHERE telegram_id = $1",
             telegram_id,
         )
-        if existing and existing["is_phone_verified"]:
-            current_phone = existing["phone"]
-            clean_current = normalize_phone(current_phone) if current_phone else ""
-            clean_new = normalize_phone(payload.phone) if payload.phone else ""
-            if clean_current and clean_new and clean_current != clean_new:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "Верифікований номер телефону не можна змінювати. "
-                        "Зверніться до адміністратора закладу."
-                    ),
-                )
+        if existing and is_phone_change(existing["phone"], payload.phone):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    VERIFIED_PHONE_LOCKED_DETAIL
+                    if existing["is_phone_verified"]
+                    else PHONE_LOCKED_DETAIL
+                ),
+            )
 
         phone_owner = await conn.fetchrow(
             """
@@ -89,20 +94,35 @@ class UserService:
                 detail="Цей номер телефону вже прив'язаний до іншого облікового запису.",
             )
 
+        deliv_addr, addr_city, addr_street, addr_house, addr_floor, addr_apt = resolve_address(
+            payload.delivery_address,
+            payload.city,
+            payload.street,
+            payload.house,
+            payload.floor,
+            payload.apartment,
+        )
+
         query = """
             INSERT INTO users (
-                telegram_id, full_name, first_name, last_name, phone, delivery_address
+                telegram_id, full_name, first_name, last_name, phone,
+                delivery_address, city, street, house, floor, apartment
             )
-            VALUES ($1, $2, $3, $4, $5, $6)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             ON CONFLICT (telegram_id) DO UPDATE
             SET full_name = EXCLUDED.full_name,
                 first_name = EXCLUDED.first_name,
                 last_name = EXCLUDED.last_name,
                 phone = CASE
-                    WHEN users.is_phone_verified = true THEN users.phone
+                    WHEN users.phone <> '' THEN users.phone
                     ELSE EXCLUDED.phone
                 END,
                 delivery_address = EXCLUDED.delivery_address,
+                city = EXCLUDED.city,
+                street = EXCLUDED.street,
+                house = EXCLUDED.house,
+                floor = EXCLUDED.floor,
+                apartment = EXCLUDED.apartment,
                 updated_at = now()
             RETURNING *
         """
@@ -113,7 +133,12 @@ class UserService:
             first_name,
             last_name,
             payload.phone,
-            payload.delivery_address,
+            deliv_addr,
+            addr_city,
+            addr_street,
+            addr_house,
+            addr_floor,
+            addr_apt,
         )
 
         row = await _sync_user_bonuses(conn, row)
@@ -134,7 +159,14 @@ class UserService:
         if last_name:
             parts.append(last_name)
         full_name = " ".join(parts)
-        deliv_addr = payload.delivery_address.strip() if payload.delivery_address else None
+        deliv_addr, addr_city, addr_street, addr_house, addr_floor, addr_apt = resolve_address(
+            payload.delivery_address,
+            payload.city,
+            payload.street,
+            payload.house,
+            payload.floor,
+            payload.apartment,
+        )
         add_addr = payload.additional_address.strip() if payload.additional_address else None
 
         updates = [
@@ -143,20 +175,44 @@ class UserService:
             "full_name = $3",
             "delivery_address = $4",
             "additional_address = $5",
+            "city = $6",
+            "street = $7",
+            "house = $8",
+            "floor = $9",
+            "apartment = $10",
         ]
-        params = [first_name, last_name, full_name, deliv_addr, add_addr]
+        params = [
+            first_name,
+            last_name,
+            full_name,
+            deliv_addr,
+            add_addr,
+            addr_city,
+            addr_street,
+            addr_house,
+            addr_floor,
+            addr_apt,
+        ]
 
         if payload.phone is not None:
-            if user["is_phone_verified"]:
+            current_phone = user.get("phone")
+            if is_phone_change(current_phone, payload.phone):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=(
-                        "Верифікований номер телефону не можна змінювати. "
-                        "Зверніться до адміністратора закладу."
+                        VERIFIED_PHONE_LOCKED_DETAIL
+                        if user.get("is_phone_verified")
+                        else PHONE_LOCKED_DETAIL
                     ),
                 )
-            params.append(payload.phone)
-            updates.append(f"phone = ${len(params)}")
+            if not current_phone and payload.phone:
+                if await conn.fetchval("SELECT 1 FROM users WHERE phone = $1", payload.phone):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Цей номер телефону вже прив'язаний до іншого облікового запису.",
+                    )
+                params.append(payload.phone)
+                updates.append(f"phone = ${len(params)}")
 
         params.append(user["telegram_id"])
         query = f"""

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatWebAddress, parseAddressString } from "../../utils/address.ts";
 import {
   authTelegramWidget,
   fetchDeliveryAddresses,
@@ -142,6 +143,7 @@ export function UserCabinetModal({
           }).then((serverUser) => {
             if (serverUser) {
               setProfile((prev) => {
+                const parsedAddr = parseAddressString(serverUser.delivery_address);
                 const merged: UserProfile = {
                   ...prev,
                   name: serverUser.full_name || prev.name,
@@ -153,7 +155,9 @@ export function UserCabinetModal({
                     serverUser.is_phone_verified ||
                     Boolean(serverUser.telegram_id) ||
                     Boolean(prev.telegram_id),
-                  street: prev.street || serverUser.delivery_address || "",
+                  street: prev.street || serverUser.street || parsedAddr.street,
+                  house: prev.house || serverUser.house || parsedAddr.house,
+                  apartment: prev.apartment || serverUser.apartment || parsedAddr.apartment,
                   additional_address: prev.additional_address || serverUser.additional_address || "",
                   client_code: serverUser.client_code || prev.client_code,
                   bonuses: serverUser.bonus_balance ?? prev.bonuses ?? 50,
@@ -286,15 +290,17 @@ export function UserCabinetModal({
     }
 
     if (toSave.telegram_id || toSave.phone) {
-      const fullAddress = [toSave.street, toSave.house, toSave.apartment]
-        .filter(Boolean)
-        .join(", ");
+      const fullAddress = formatWebAddress(toSave.street, toSave.house, toSave.apartment);
       try {
         const userOut = await updateWebProfile({
           telegram_id: toSave.telegram_id || null,
           phone: toSave.phone || null,
           full_name: toSave.name || null,
           delivery_address: fullAddress || null,
+          city: "Київ",
+          street: toSave.street?.trim() || null,
+          house: toSave.house?.trim() || null,
+          apartment: toSave.apartment?.trim() || null,
           additional_address: toSave.additional_address || null,
           bonus_balance: toSave.bonuses,
         });
@@ -353,8 +359,11 @@ export function UserCabinetModal({
         isAuthenticated: true,
         auth_token: userOut.auth_token || profile.auth_token,
       };
-      if (userOut.delivery_address && !profile.street) {
-        updatedProfile.street = userOut.delivery_address;
+      if ((userOut.street || userOut.delivery_address) && !profile.street) {
+        const parsedAddr = parseAddressString(userOut.delivery_address);
+        updatedProfile.street = userOut.street || parsedAddr.street;
+        if (!profile.house) updatedProfile.house = userOut.house || parsedAddr.house;
+        if (!profile.apartment) updatedProfile.apartment = userOut.apartment || parsedAddr.apartment;
       }
       setProfile(updatedProfile);
       saveSharedProfile(updatedProfile);

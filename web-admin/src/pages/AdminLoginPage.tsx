@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { ApiError, api, setAdminToken } from "@/api/client";
@@ -49,6 +49,7 @@ export function AdminLoginPage() {
   const [isWidgetAuthenticating, setIsWidgetAuthenticating] = useState(false);
 
   const [copied, setCopied] = useState(false);
+  const sessionRequestedRef = useRef(false);
 
   // Якщо відкривається у Telegram WebApp з валідним initData -> авто-вхід
   useEffect(() => {
@@ -94,6 +95,8 @@ export function AdminLoginPage() {
   };
 
   useEffect(() => {
+    if (sessionRequestedRef.current) return;
+    sessionRequestedRef.current = true;
     void initSession();
   }, []);
 
@@ -121,10 +124,10 @@ export function AdminLoginPage() {
   const extractBotUsername = (url: string): string => {
     try {
       const match = url.match(/t\.me\/([^/?]+)/);
-      const parsed = match ? match[1] : "ncoffee_app_tst_bot";
-      return parsed === "domapizza_bot" ? "ncoffee_app_tst_bot" : parsed;
+      const parsed = match ? match[1] : "urban_bites_tst_bot";
+      return parsed === "domapizza_bot" ? "urban_bites_tst_bot" : parsed;
     } catch {
-      return "ncoffee_app_tst_bot";
+      return "urban_bites_tst_bot";
     }
   };
 
@@ -139,7 +142,7 @@ export function AdminLoginPage() {
     }
   };
 
-  const botUsername = session ? extractBotUsername(session.bot_url) : "ncoffee_app_tst_bot";
+  const botUsername = session ? extractBotUsername(session.bot_url) : "urban_bites_tst_bot";
   const startParam = session?.code ? `admin_${session.code}` : (session ? `admin_${session.session_id}` : "");
   const webBotUrl = `https://t.me/${botUsername}?start=${startParam}`;
   const appBotUrl = session?.tg_url || `tg://resolve?domain=${botUsername}&start=${startParam}`;
@@ -266,14 +269,29 @@ export function AdminLoginPage() {
                   Авторизація адміністратора в 1 клік
                 </p>
                 <div className="mt-4 flex justify-center min-h-[44px] items-center">
-                  <TelegramLoginWidget
-                    botName={botUsername}
-                    onAuth={handleWidgetAuth}
-                    buttonSize="large"
-                    cornerRadius={20}
-                  />
+                  {session ? (
+                    <TelegramLoginWidget
+                      botName={botUsername}
+                      onAuth={handleWidgetAuth}
+                      buttonSize="large"
+                      cornerRadius={20}
+                    />
+                  ) : (
+                    <Spinner />
+                  )}
                 </div>
               </div>
+
+              {/* Прямий вхід через бота (працює завжди, навіть якщо Widget заблоковано браузером) */}
+              {session && (
+                <button
+                  type="button"
+                  onClick={handleQrClick}
+                  className="app-press w-full rounded-2xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-3 text-sm font-semibold text-emerald-300 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                >
+                  🔐 Увійти через @{botUsername}
+                </button>
+              )}
 
               {/* Альтернатива: QR-код або перехід у бот */}
               <div className="pt-1">
