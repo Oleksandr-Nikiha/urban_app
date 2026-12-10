@@ -7,7 +7,7 @@ Simulates realistic user journeys across:
 3. POS Terminal (Waiters / Cashiers)
 4. Admin Portal (Management)
 
-Saves full-page and component screenshots to /home/alex/Development/urban_app/media/screenshots/
+Saves full-page and component screenshots to media/screenshots/ (ігнорується git)
 """
 
 import os
