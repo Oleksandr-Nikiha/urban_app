@@ -18,6 +18,7 @@ from src.schemas.admin import (
     AdminOrderUpdateIn,
 )
 from src.services.bonus_service import BonusService
+from src.services.order_notifier import OrderNotifier
 from src.services.telegram_client import send_telegram_message
 
 logger = logging.getLogger(__name__)
@@ -218,6 +219,15 @@ async def patch_admin_order_status(
             order_id,
         )
 
+    if new_status != old_status:
+        # Кнопки в групі менеджерів мають відповідати новому статусу
+        background_tasks.add_task(
+            OrderNotifier.sync_manager_message,
+            order_id,
+            new_status,
+            get_settings(),
+        )
+
     return AdminOrderStatusPatchOut(
         id=updated["id"],
         status=updated["status"],
@@ -405,6 +415,15 @@ async def update_admin_order(
                 await BonusService.process_order_completion_bonuses(conn, order_id)
             elif new_status in ("rejected", "cancelled"):
                 await BonusService.refund_order_bonuses_if_cancelled(conn, order_id)
+
+    if status_changed and new_status:
+        # Кнопки в групі менеджерів мають відповідати новому статусу
+        background_tasks.add_task(
+            OrderNotifier.sync_manager_message,
+            order_id,
+            new_status,
+            get_settings(),
+        )
 
     if status_changed and new_status and existing_tg_id:
         settings = get_settings()

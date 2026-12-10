@@ -2,7 +2,12 @@ import html
 import logging
 from typing import Any
 
-from src.services.telegram_client import send_telegram_message
+from src.db.connection import get_pool
+from src.services.telegram_client import (
+    edit_telegram_reply_markup,
+    send_telegram_message,
+    send_telegram_message_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -150,17 +155,128 @@ class OrderNotifier:
     async def send_manager_notification(
         cls, order_id: int, order_data: dict[str, Any], settings: Any
     ) -> bool:
-        """Асинхронно відправляє сповіщення про замовлення у чат менеджерів."""
+        """
+        Асинхронно відправляє сповіщення про замовлення у чат менеджерів
+        і запам'ятовує message_id, щоб надалі синхронізувати кнопки зі статусом.
+        """
         if not getattr(settings, "manager_chat_id", None):
             return False
 
         text, reply_markup = cls.build_manager_notification(order_id, order_data, settings)
-        return await send_telegram_message(
+        message_id = await send_telegram_message_id(
             bot_token=settings.bot_token,
             chat_id=settings.manager_chat_id,
             text=text,
             parse_mode="HTML",
             reply_markup=reply_markup,
+        )
+        if message_id is None:
+            return False
+
+        try:
+            async with get_pool().acquire() as conn:
+                await conn.execute(
+                    "UPDATE orders SET manager_chat_id = $1, manager_message_id = $2 WHERE id = $3",
+                    int(settings.manager_chat_id),
+                    message_id,
+                    order_id,
+                )
+        except Exception as exc:
+            logger.warning(
+                "Не вдалося зберегти message_id сповіщення для замовлення #%s: %s", order_id, exc
+            )
+        return True
+
+    @staticmethod
+    def build_status_keyboard(
+        order_id: int, status: str, fulfillment_type: str, settings: Any
+    ) -> dict[str, Any]:
+        """
+        Inline-клавіатура повідомлення в групі менеджерів для заданого статусу.
+        Дзеркалить bot/src/keyboards/orders.py::build_order_keyboard (callback_data однакові).
+        """
+        bot_username = (
+            getattr(settings, "bot_username", "urban_bites_tst_bot") or "urban_bites_tst_bot"
+        )
+        app_link = f"https://t.me/{bot_username}?startapp=order_{order_id}"
+
+        def cb(text: str, data: str) -> dict[str, str]:
+            return {"text": text, "callback_data": data}
+
+        def st(text: str, new_status: str) -> dict[str, str]:
+            return cb(text, f"order:status:{order_id}:{new_status}")
+
+        time_btn = cb("⏱ Змінити час", f"order:time_menu:{order_id}")
+        other_btn = cb("🔄 Інший статус", f"order:status_menu:{order_id}")
+        edit_btn = {"text": "✏️ Редагувати замовлення", "url": app_link}
+        cancel_btn = st("🚫 Скасувати", "cancelled")
+
+        if status == "pending_moderation":
+            rows = [
+                [st("✅ Підтвердити", "confirmed"), st("❌ Відхилити", "rejected")],
+                [time_btn],
+                [edit_btn],
+            ]
+        elif status == "confirmed":
+            rows = [
+                [st("👨‍🍳 Почати готувати", "in_progress")],
+                [time_btn, cancel_btn],
+                [edit_btn, other_btn],
+            ]
+        elif status in ("in_progress", "cooking"):
+            if fulfillment_type == "delivery":
+                first = st("🛵 Передати кур'єру (В дорозі)", "on_the_way")
+            else:
+                first = st("🛍️ Готово до видачі", "ready")
+            rows = [[first], [time_btn, cancel_btn], [edit_btn, other_btn]]
+        elif status in ("ready", "ready_for_pickup"):
+            rows = [
+                [st("🏁 Замовлення видано (Виконано)", "completed")],
+                [time_btn, other_btn],
+                [edit_btn],
+            ]
+        elif status in ("on_the_way", "delivering"):
+            rows = [
+                [st("🏁 Доставлено кур'єром (Виконано)", "completed")],
+                [time_btn, other_btn],
+                [edit_btn],
+            ]
+        else:
+            # Фінальні статуси: completed, rejected, cancelled
+            rows = [[{"text": "✏️ Переглянути в додатку", "url": app_link}]]
+        return {"inline_keyboard": rows}
+
+    @classmethod
+    async def sync_manager_message(cls, order_id: int, status: str, settings: Any) -> bool:
+        """
+        Оновлює кнопки в групі менеджерів під поточний статус замовлення.
+        Викликається після зміни статусу з адмін-панелі, де сам бот не натискали.
+        """
+        if not getattr(settings, "bot_token", None):
+            return False
+        try:
+            async with get_pool().acquire() as conn:
+                row = await conn.fetchrow(
+                    """
+                    SELECT manager_chat_id, manager_message_id, fulfillment_type
+                    FROM orders WHERE id = $1
+                    """,
+                    order_id,
+                )
+        except Exception as exc:
+            logger.warning("Не вдалося прочитати message_id замовлення #%s: %s", order_id, exc)
+            return False
+        if not row or not row["manager_chat_id"] or not row["manager_message_id"]:
+            return False  # повідомлення не надсилалось (старе замовлення або чат вимкнено)
+
+        keyboard = cls.build_status_keyboard(
+            order_id, status, row["fulfillment_type"], settings
+        )
+        return await edit_telegram_reply_markup(
+            settings.bot_token,
+            row["manager_chat_id"],
+            row["manager_message_id"],
+            keyboard,
         )
 
     @staticmethod
