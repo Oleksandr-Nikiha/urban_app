@@ -12,8 +12,8 @@ Saves full-page and component screenshots to /home/alex/Development/urban_app/me
 
 import os
 import sys
-import time
 from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
