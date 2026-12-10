@@ -255,3 +255,73 @@ class TestStoreMessageId:
 
         assert ok is False
         conn.execute.assert_not_awaited()
+
+
+class TestAutoNotifyClientOnEdit:
+    """PUT /api/admin/orders/{id}: клієнт отримує повідомлення, лише якщо змінився склад/час/адреса."""
+
+    ORDER_ROW = {
+        "id": 42,
+        "telegram_id": 555,
+        "status": "confirmed",
+        "fulfillment_type": "pickup",
+        "delivery_address": None,
+        "contact_name": "Тест",
+        "contact_phone": "+380931234567",
+        "payment_method": "cash",
+        "scheduled_time": "18:00",
+        "comment": None,
+        "total_price": 150.0,
+        "created_at": "2026-10-13 12:00",
+        "user_is_blocked": False,
+        "user_admin_note": None,
+        "source": "telegram",
+    }
+
+    def _wire(self, mock_db_conn):
+        from src.auth.admin_token import create_admin_token
+        from src.config import get_settings
+
+        staff = {"telegram_id": 999, "role": "admin", "location_id": None}
+
+        async def fetchrow(sql, *args):
+            if "FROM managers" in sql:
+                return staff
+            return dict(self.ORDER_ROW)
+
+        async def fetch(sql, *args):
+            if "SELECT id, location_id FROM order_groups" in sql:
+                return [{"id": 1, "location_id": 1}]
+            return []
+
+        mock_db_conn.fetchrow.side_effect = fetchrow
+        mock_db_conn.fetch.side_effect = fetch
+        return {"Authorization": f"Bearer {create_admin_token(999, get_settings().bot_token)}"}
+
+    async def test_notifies_client_when_time_changed(self, async_client, mock_db_conn):
+        headers = self._wire(mock_db_conn)
+        with (
+            patch("src.routers.admin.orders.send_telegram_message", new=AsyncMock()) as send,
+            patch.object(OrderNotifier, "sync_manager_message", new=AsyncMock()),
+        ):
+            res = await async_client.put(
+                "/api/admin/orders/42", json={"scheduled_time": "19:30"}, headers=headers
+            )
+
+        assert res.status_code == 200, res.text
+        send.assert_awaited_once()
+        assert send.await_args.kwargs["chat_id"] == 555
+        assert "Оновлення замовлення #42" in send.await_args.kwargs["text"]
+
+    async def test_no_client_message_when_nothing_changed(self, async_client, mock_db_conn):
+        headers = self._wire(mock_db_conn)
+        with (
+            patch("src.routers.admin.orders.send_telegram_message", new=AsyncMock()) as send,
+            patch.object(OrderNotifier, "sync_manager_message", new=AsyncMock()),
+        ):
+            res = await async_client.put(
+                "/api/admin/orders/42", json={"scheduled_time": "18:00"}, headers=headers
+            )
+
+        assert res.status_code == 200, res.text
+        send.assert_not_awaited()
