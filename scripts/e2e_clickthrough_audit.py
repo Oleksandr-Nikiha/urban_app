@@ -7,13 +7,13 @@ Simulates realistic user journeys across:
 3. POS Terminal (Waiters / Cashiers)
 4. Admin Portal (Management)
 
-Saves full-page and component screenshots to /home/alex/Development/urban_app/media/screenshots/
+Saves full-page and component screenshots to media/screenshots/ (ігнорується git)
 """
 
 import os
 import sys
-import time
 from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -22,7 +22,7 @@ SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Token generation
 sys.path.insert(0, str(ROOT_DIR / "api"))
-from src.auth.admin_token import create_admin_token
+from src.auth.admin_token import create_admin_token  # noqa: E402
 
 # Секрети лише з оточення: токен бота ніколи не комітимо в репозиторій
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")

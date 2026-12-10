@@ -10,14 +10,14 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![aiogram](https://img.shields.io/badge/aiogram-3.31-2CA5E0.svg?logo=telegram&logoColor=white)](https://aiogram.dev/)
 
-> **Статус: Фази 1–3, 5–7 реалізовані: проведено рефакторинг API та сервісного шару (Clean/Layered Architecture), оптимізацію бази даних та міграцій (міграція 0027), синхронізацію спільних TypeScript-типів та контрактів усіх 6 фронтендів із бекендом, додано POS-портал офіціанта (`web-pos`), систему знижок, керування столиками, касові зміни (X/Z-звіти), єдину систему бонусів лояльності Urban Club, преміальну темну тему (Dark Mode UI) та безшовний ScrollSpy-каталог.** Бекенд, бот, інфраструктура, каталог закладів,
+> **Статус: Фази 1–3, 5–7 реалізовані: проведено рефакторинг API та сервісного шару (Clean/Layered Architecture), зведення БД-міграцій у 4 файли (`db/migrations/`), синхронізацію спільних TypeScript-типів та контрактів усіх 6 фронтендів із бекендом, додано POS-портал офіціанта (`web-pos`), систему знижок, керування столиками, касові зміни (X/Z-звіти), єдину систему бонусів лояльності Urban Club, преміальну темну тему (Dark Mode UI) та безшовний ScrollSpy-каталог.** Бекенд, бот, інфраструктура, каталог закладів,
 > мультилокаційний кошик, чекаут (доставка/самовивіз зі збереженими адресами та GPS-автовизначенням),
 > історія замовлень із повтором у клік, інтерактивне керування замовленнями у боті, верифікація номера телефону,
 > автономні веб-сайти (сайти закладів з одного шаблону `web-shop` + портал `web-group`) з єдиним графітовим дизайном, верифікованим кабінетом та спільним балансом бонусів,
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Rate Limiting та 191 автотест (100% green).
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Rate Limiting та 216 автотестів (100% green).
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -31,6 +31,8 @@
   - Перегляд картки клієнта (код `DM-{telegram_id}`, баланс бонусів)
   - Редагування імені, прізвища, основної та додаткової адреси доставки (`/profile`) з безпечною синхронізацією стану (`useEffect`)
   - Верифікація номера телефону через кнопку «Поділитися контактом» у боті з захистом від несанкціонованої зміни
+  - Захист від захоплення акаунта: вхід на сайті за номером наявного акаунта без пароля не дозволяє встановити пароль, `telegram_id` з тіла запиту не приймається, заданий номер телефону змінити не можна
+  - Структурована адреса доставки (місто, вулиця, будинок, поверх, квартира) для Mini App, сайтів і бота
 - **Каталог:**
   - Дворівневі категорії обох закладів (Urban Pizza та Urban Bakery)
   - Товари, розкладені по секціях із липкими заголовками
@@ -61,6 +63,8 @@
   - Інтерактивні інлайн-кнопки перемикання статусів (в процесі, готується, готово, на доставці, виконано, скасовано)
   - Кнопки швидкого коригування часу доставки (+15, +30, +45, +1 год, якнайшвидше)
   - Автоматичне сповіщення клієнта у боті про зміну статусу та оновлення часу
+  - Повідомлення в групі менеджерів лишається актуальним: після зміни статусу чи редагування замовлення з адмін-панелі або POS API оновлює його текст (склад, сума, час, статус) і кнопки (`orders.manager_chat_id` / `manager_message_id`)
+  - Клієнт автоматично отримує повідомлення, коли менеджер змінив склад, час чи адресу замовлення (кнопка «надіслати клієнту» в адмінці лишається для повторної відправки)
   - RBAC-контроль доступу менеджера безпосередньо через таблицю `managers` у БД
 - **Автономна веб-панель адміністратора (`web-admin`, порт `5178`):**
   - Окремий сервіс React 19 + Tailwind v4 + Vite (`web-admin/`), оптимізований для персоналу та відокремлений від клієнтського Mini App
@@ -173,15 +177,20 @@ Telegram client
 ## Структура
 
 ```text
-api/        FastAPI — REST для Mini App (валідація initData, каталог, кошик, модульна адмінка, кешування)
-│   ├── src/routers/admin/     модульні підроутери адмін-панелі (каталог, замовлення, клієнти тощо)
-bot/        aiogram — точка входу /start, нотифікації, модерація замовлень, розсилки
-frontend/   React + TS + Vite — клієнтський Mini App
-│   ├── src/components/admin/  модульні вкладки та модальні вікна веб-адмінки
-│   └── src/utils/             спільні утиліти обчислення вартості та опцій страв
-db/         SQL-міграції (0001–0026) та початковий сид каталогу обох закладів
-caddy/      Прод-образ: multi-stage збірка фронтенду + віддача статики + проксі /api
-scripts/    Локальні dev-утиліти (не відстежуються в git)
+api/          FastAPI — REST для Mini App, сайтів, POS і адмін-панелі (валідація initData, каталог, кошик, замовлення, кешування)
+│   ├── src/routers/admin/   модульні підроутери адмін-панелі (каталог, замовлення, клієнти тощо)
+│   ├── src/routers/pos/     POS: авторизація за PIN, меню, замовлення столів, касові зміни
+│   └── src/services/        бізнес-логіка (каталог, кошик, замовлення, бонуси, сповіщення)
+bot/          aiogram — точка входу /start, нотифікації, модерація замовлень, розсилки
+frontend/     React + TS + Vite — клієнтський Telegram Mini App (порт 5173)
+web-admin/    автономна веб-панель адміністратора (порт 5178)
+web-pos/      POS-портал для офіціантів і касирів (порт 5177)
+web-shop/     універсальний шаблон сайту закладу; бренди у web-shop/brands/<назва> (pizza -> 5175, croissants -> 5174)
+web-group/    портал мережі Urban Club (порт 5176)
+web-shared/   спільний код сайтів (типи, утиліти, хуки); синхронізується `scripts/sync_web_shared.py`
+db/           SQL-міграції (4 зведені файли, див. db/migrations/README.md) та початковий сид каталогу
+caddy/        Прод-образ: multi-stage збірка фронтенду + віддача статики + проксі /api
+scripts/      Розгортання, бекапи, міграції, синхронізація web-shared, E2E-аудит
 ```
 
 ---
@@ -209,8 +218,10 @@ $EDITOR .env          # DATABASE_URL, BOT_TOKEN, MINI_APP_URL
 Застосувати схему й тестові дані:
 
 ```bash
-# Застосувати всі міграції (db/migrations/):
-for f in $(ls db/migrations/*.sql | sort); do psql "$DATABASE_URL" -f "$f"; done
+# Застосувати міграції (db/migrations/, ідемпотентні; нові файли мають номер >= 0030):
+python3 scripts/migrate.py
+# або вручну:
+# for f in $(ls db/migrations/*.sql | sort); do psql "$DATABASE_URL" -f "$f"; done
 
 # Наповнити початковий каталог (Urban Pizza та Urban Bakery):
 psql "$DATABASE_URL" -f db/seed/seed_catalog.sql
@@ -222,7 +233,7 @@ psql "$DATABASE_URL" -f db/seed/seed_catalog.sql
 docker compose -f docker-compose.dev.yml up --build
 ```
 
-Підіймаються `redis`, `api`, `bot` і `frontend`.
+Підіймаються `redis`, `api`, `bot`, `frontend`, `web-pos` та `web-admin`; сайти закладів і портал запускаються за профілями Compose (`COMPOSE_PROFILES=pizza,croissants,group` у `.env`).
 API — на `http://localhost:8010` (Swagger на `/docs`), Mini App — на `http://localhost:5173`.
 
 > Порт на хості — **8010**, а не 8000: 8000 часто зайнятий (у автора — portainer).
@@ -246,7 +257,14 @@ docker compose -f docker-compose.dev.yml restart frontend
 `DATABASE_URL` | так | DSN PostgreSQL, напр. `postgresql://user:pass@host:5432/urban_app_db`
 `BOT_TOKEN` | так | Токен від BotFather; ним же валідується `initData`
 `MINI_APP_URL` | так | HTTPS-URL Mini App для кнопки в боті
-`MANAGER_CHAT_ID` | ні | ID чату/групи менеджерів у Telegram для отримання карток нових замовлень та модерації
+`BOT_USERNAME` | ні | Username бота без `@` (для посилань `startapp=order_<id>` у повідомленнях)
+`UPLOADS_DIR` | ні | Каталог завантажених фото страв (типово `/app/uploads`)
+`BRAND_NAME` | ні | Назва бізнесу/мережі в боті та повідомленнях (типово `Urban Bites`)
+`LOYALTY_NAME` | ні | Назва бонусної програми (типово `URBAN CLUB`)
+`DEFAULT_CITY` | ні | Місто за замовчуванням для адрес доставки (типово `Вишгород`)
+`BRAND_VENUES` | ні | Заклади через кому для привітання в боті
+`COMPOSE_PROFILES` | ні | Які сайти піднімати: `pizza`, `croissants`, `group` (без змінної жоден сайт закладу не стартує)
+`MANAGER_CHAT_ID` | ні | ID чату/групи менеджерів у Telegram: туди надходять картки нових замовлень (із кнопками модерації), текст і кнопки оновлюються при зміні статусу. Бот має бути доданий у групу з правом писати
 `REDIS_URL` | ні | URL підключення до Redis (типово `redis://redis:6379/0`)
 `CATALOG_CACHE_ENABLED` | ні | Увімкнення кешування каталогу в Redis (типово `true`)
 `CATALOG_CACHE_TTL` | ні | Час життя кешу публічного каталогу в секундах (типово `1800` = 30 хв)
@@ -319,10 +337,13 @@ docker compose -f docker-compose.dev.yml restart frontend
 GET | `/api/health` | — | healthcheck (без звернення до БД)
 POST | `/api/register` | ✓ | створити/оновити профіль
 GET | `/api/me` | ✓ | профіль поточного користувача
-PATCH | `/api/me` | ✓ | оновити ім'я, прізвище, основну та додаткову адреси
+PATCH | `/api/me` | ✓ | оновити ім'я, прізвище, адресу (у т.ч. структуровану); заданий телефон не змінюється
+GET | `/api/me/bonuses/history` | ✓ | історія бонусних операцій
 GET | `/api/categories` | — | дерево категорій обох закладів (кешується, обхід: `?bypass_cache=true`)
 GET | `/api/categories/{id}/products` | — | товари категорії **та її підкатегорій** (кешується)
 GET | `/api/products/{id}` | — | картка товару: варіанти + групи опцій (кешується)
+GET | `/api/locations` | — | контакти закладів (кешується)
+GET | `/api/delivery/cities`, `/api/delivery/addresses` | — | міста та активні адреси доставки для автокомпліту
 GET | `/api/cart` | ✓ | вміст кошика
 POST | `/api/cart/items` | ✓ | додати позицію
 PATCH | `/api/cart/items/{id}` | ✓ | змінити кількість (з ревалідацією опцій)
@@ -330,33 +351,37 @@ DELETE | `/api/cart/items/{id}` | ✓ | видалити позицію
 DELETE | `/api/cart` | ✓ | очистити кошик
 POST | `/api/orders` | ✓ | створити замовлення з кошика (окремо за закладом)
 GET | `/api/orders` | ✓ | список минулих замовлень поточного користувача
-GET | `/api/orders/{id}` | ✓ | отримати деталі замовлення поточного користувача
+GET | `/api/orders/{id}` | ✓ | деталі замовлення
+POST | `/api/orders/{id}/cancel` | ✓ | скасувати замовлення, поки воно очікує підтвердження
 POST | `/api/orders/{id}/repeat` | ✓ | повторити замовлення в кошик
-GET | `/api/delivery/addresses` | — | активні адреси доставки для автокомпліту
-GET | `/api/locations` | — | контакти закладів (кешується)
-POST | `/api/admin/auth/request-code` | — | запит одноразового коду входу адміна у бота
-POST | `/api/admin/auth/verify-code` | — | обмін коду на авторизаційну сесію
-GET | `/api/admin/me` | ✓ | профіль та роль авторизованого адміністратора/менеджера
+POST | `/api/orders/web` | — | замовлення з сайту закладу (гість або авторизований клієнт)
+GET | `/api/orders/web/history`, `/api/orders/web/{id}` | веб | історія та деталі веб-замовлень
+POST | `/api/auth/telegram-widget`, `/api/auth/phone-login` | — | вхід на сайті: Telegram Login Widget або телефон + пароль/код
+GET/POST | `/api/auth/web-profile` | веб | профіль веб-клієнта
+GET | `/api/auth/bonuses/history` | веб | історія бонусів веб-клієнта
+POST | `/api/admin/auth/session`, `/telegram-widget`, `/telegram-webapp` | — | вхід персоналу в адмін-панель (QR-сесія, Login Widget, WebApp)
+GET | `/api/admin/auth/session/{id}` | — | статус сесії входу
+GET | `/api/admin/me` | ✓ | профіль та роль співробітника
 GET/POST/PATCH/DELETE | `/api/admin/managers` | ✓ | керування персоналом та прив'язкою до закладів
-GET/POST/PATCH/DELETE | `/api/admin/categories` | ✓ | керування категоріями та підкатегоріями
-GET/POST/PATCH/DELETE | `/api/admin/products` | ✓ | керування стравами та завантаженням фото
-POST/PATCH/DELETE | `/api/admin/variants` | ✓ | керування розмірами та варіантами цін страв
-GET/POST/PATCH/DELETE | `/api/admin/option-groups` | ✓ | керування групами обов'язкових та платних опцій
-GET/PATCH | `/api/admin/locations` | ✓ | контакти та налаштування годин доставки закладу
-GET | `/api/admin/orders` | ✓ | список замовлень для адмінки з фільтрами
-PATCH | `/api/admin/orders/{id}` | ✓ | зміна статусу та запланованого часу замовлення
-PATCH | `/api/admin/orders/{id}/items` | ✓ | редагування складу позицій замовлення персоналом
-GET | `/api/admin/users` | ✓ | список клієнтів із пошуком та статистикою
-PATCH | `/api/admin/users/{id}` | ✓ | блокування, нотатка або статус верифікації телефону
-GET/POST/PATCH/DELETE | `/api/admin/delivery/addresses` | ✓ | керування довідником адрес доставки
-POST | `/api/admin/catalog/cache/clear` | ✓ | примусове очищення кешу каталогу персоналом
-GET | `/api/admin/analytics/overview` | ✓ | аналітика виторгу, замовлень та середнього чека
-GET | `/api/admin/analytics/top-products` | ✓ | топ страв за замовленнями та доходами
-GET | `/api/admin/broadcasts/audiences` | ✓ | сегменти аудиторії клієнтів для розсилки
-POST | `/api/admin/broadcasts/send` | ✓ | відправка маркетингової розсилки через бота
-GET | `/api/admin/broadcasts/history` | ✓ | історія виконаних маркетингових розсилок
+GET/POST/PATCH/DELETE | `/api/admin/categories` | ✓ | категорії та підкатегорії
+GET/POST/PATCH/DELETE | `/api/admin/products` (+ `bulk/availability`, `bulk/option-groups`, `toggle-availability`) | ✓ | страви, масові дії, стоп-лист
+POST/PATCH/DELETE | `/api/admin/products/{id}/variants`, `/api/admin/variants/{id}` | ✓ | розміри та варіанти цін
+GET/POST/PATCH/DELETE | `/api/admin/option-groups` (+ `/items`, прив'язка до страв) | ✓ | групи опцій
+GET/PATCH | `/api/admin/locations/delivery`, `/api/admin/locations/{id}/delivery` | ✓ | налаштування і години доставки закладу
+GET | `/api/admin/orders`, `/api/admin/orders/{id}` | ✓ | список та деталі замовлень
+PATCH | `/api/admin/orders/{id}/status` | ✓ | швидка зміна статусу (бонуси, оновлення повідомлення в групі менеджерів)
+PUT | `/api/admin/orders/{id}` | ✓ | редагування замовлення: склад, опції, час, адреса, контакти, статус; оновлює групу менеджерів і сповіщає клієнта про зміни
+POST | `/api/admin/orders/{id}/notify` | ✓ | повторно надіслати клієнту оновлений чек
+GET/PATCH/DELETE | `/api/admin/users` (+ `bonus-history`) | ✓ | клієнти: пошук, блокування, нотатки, видалення
+GET | `/api/admin/bonuses/analytics` | ✓ | аналітика бонусної програми
+GET/POST/PATCH/DELETE | `/api/admin/delivery/addresses` | ✓ | довідник адрес доставки
+POST | `/api/admin/catalog/cache/clear` | ✓ | примусове очищення кешу каталогу
+POST | `/api/admin/upload` | ✓ | завантаження та оптимізація фото страв
+GET | `/api/admin/analytics/summary`, `/analytics/top-products` | ✓ | виторг, замовлення, середній чек, топ страв
+GET/POST | `/api/admin/broadcasts` (+ `/recipients-count`) | ✓ | маркетингові розсилки
+GET/POST/PATCH/DELETE | `/api/pos/*` | персонал | POS: `/staff`, `/auth/pin`, `/menu`, `/customer`, `/orders` (+ `close-table`, `cancel`, позиції), `/shifts` (open, cash-op, close)
 
-Позначені ✓ потребують заголовка `X-Telegram-Init-Data`; без нього або
+Позначені ✓ потребують `X-Telegram-Init-Data` (клієнтські ендпоінти) або токена персоналу `X-Admin-Token` (адмін/POS); «веб» — токен веб-клієнта; без нього або
 з невалідним підписом — `401`. Публічні GET-запити каталогу підтримують заголовок
 `X-Bypass-Cache: true` або query-параметр `?bypass_cache=true` для отримання даних напряму з БД.
 
@@ -414,13 +439,14 @@ curl -s -X POST localhost:8010/api/cart/items \
 ```bash
 ruff check api bot                                    # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
-pytest                                                # запуск 191 автотестів (pytest.ini)
+python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
+pytest                                                # запуск 216 автотестів (pytest.ini)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile # синтаксис caddy
 ```
 
-Фронтенд:
+Фронтенд (кожен додаток окремо: `frontend`, `web-admin`, `web-pos`, `web-group`, `web-shop`):
 
 ```bash
 cd frontend && npm ci && npx tsc --noEmit && npx vite build
@@ -489,6 +515,8 @@ docker compose -f docker-compose.dev.yml up -d --force-recreate bot
 3 | Історія замовлень, повтор у клік | ✅ готово
 4 | Telegram Payments (онлайн-оплата) | ⏸️ відкладено
 5 | Адмін-панель, аналітика, маркетингові розсилки, Redis-кешування | ✅ готово
+6 | Сайти закладів (`web-shop`), портал `web-group`, POS-портал (`web-pos`), кабінет клієнта та бонуси | ✅ готово
+7 | Рефакторинг фронтенд-екосистеми, `web-shared`, зведення міграцій | ✅ готово
 
 Деталі — у [Development.md](Development.md).
 
