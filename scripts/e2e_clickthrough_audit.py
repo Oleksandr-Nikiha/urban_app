@@ -22,7 +22,7 @@ SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 # Token generation
 sys.path.insert(0, str(ROOT_DIR / "api"))
-from src.auth.admin_token import create_admin_token
+from src.auth.admin_token import create_admin_token  # noqa: E402
 
 # Секрети лише з оточення: токен бота ніколи не комітимо в репозиторій
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
