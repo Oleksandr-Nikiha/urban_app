@@ -108,7 +108,7 @@ async def get_admin_session_by_id(session_id) -> asyncpg.Record | None:
     async with get_pool().acquire() as conn:
         return await conn.fetchrow(
             """
-            SELECT id, code, telegram_id, token, status, expires_at
+            SELECT id, code, telegram_id, token, status, expires_at, requester_ip, requester_ua
             FROM admin_auth_sessions
             WHERE id = $1
             """,
@@ -121,8 +121,8 @@ async def get_admin_session_by_code(code: str) -> asyncpg.Record | None:
     async with get_pool().acquire() as conn:
         return await conn.fetchrow(
             """
-            SELECT id, code, telegram_id, token, status, expires_at 
-            FROM admin_auth_sessions 
+            SELECT id, code, telegram_id, token, status, expires_at, requester_ip, requester_ua
+            FROM admin_auth_sessions
             WHERE code = $1 AND expires_at > NOW() AND status = 'pending'
             ORDER BY created_at DESC 
             LIMIT 1
@@ -144,6 +144,20 @@ async def approve_admin_session(session_id, telegram_id: int, token: str) -> boo
             """,
             telegram_id,
             token,
+            session_id,
+        )
+        return result == "UPDATE 1"
+
+
+async def reject_admin_session(session_id) -> bool:
+    """Відхиляє сесію авторизації (менеджер натиснув «Це не я»)."""
+    async with get_pool().acquire() as conn:
+        result = await conn.execute(
+            """
+            UPDATE admin_auth_sessions
+            SET status = 'rejected'
+            WHERE id = $1 AND status = 'pending'
+            """,
             session_id,
         )
         return result == "UPDATE 1"
