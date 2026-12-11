@@ -7,8 +7,8 @@
 [![CI](https://github.com/Oleksandr-Nikiha/urban_app/actions/workflows/ci.yml/badge.svg)](https://github.com/Oleksandr-Nikiha/urban_app/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![aiogram](https://img.shields.io/badge/aiogram-3.31-2CA5E0.svg?logo=telegram&logoColor=white)](https://aiogram.dev/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.167-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![aiogram](https://img.shields.io/badge/aiogram-3.34-2CA5E0.svg?logo=telegram&logoColor=white)](https://aiogram.dev/)
 
 > **Статус: Фази 1–3, 5–7 реалізовані: проведено рефакторинг API та сервісного шару (Clean/Layered Architecture), зведення БД-міграцій у 4 файли (`db/migrations/`), синхронізацію спільних TypeScript-типів та контрактів усіх 6 фронтендів із бекендом, додано POS-портал офіціанта (`web-pos`), систему знижок, керування столиками, касові зміни (X/Z-звіти), єдину систему бонусів лояльності Urban Club, преміальну темну тему (Dark Mode UI) та безшовний ScrollSpy-каталог.** Бекенд, бот, інфраструктура, каталог закладів,
 > мультилокаційний кошик, чекаут (доставка/самовивіз зі збереженими адресами та GPS-автовизначенням),

@@ -20,6 +20,12 @@ UX замовлення у **Telegram Mini App**, залишивши бота д
 
 **Готово:**
 
+- **Оновлення залежностей (2026-12-11):**
+  - API: FastAPI 0.115 → 0.167 (Starlette 1.x), uvicorn 0.56, pydantic 2.14, pydantic-settings 2.16, python-dotenv 1.2.4, python-multipart ≥ 0.0.20. Бот: aiogram 3.31 → 3.34 з тим самим pydantic.
+  - Фронтенди: Vite ^8.4.2 у всіх п'яти застосунках (раніше в `frontend` і `web-admin` був 8.2.2 з обходом `server.fs.allow`), react-router 7.18.7.
+  - `pip-audit` та `npm audit`: 0 відомих вразливостей. Після злиття потрібно перезібрати контейнери: `docker compose -f docker-compose.dev.yml up -d --build api bot`.
+  - Starlette 1.x більше не ковтає винятки фонових задач — саме так знайшовся неправильний аргумент `token=` у POS-сповіщеннях.
+
 - **Статичні збірки фронтендів на публічному домені (2026-12-11):**
   - `scripts/deploy_frontend.sh` збирає й розкладає всі шість застосунків (`app`, `cafe`, `restaurants`, `group`, `pos`, `admin`) у `/var/www/urban-bites/<app>` з перевіркою бандла на секрети; сайти закладів збираються з `web-shop` в окремі `dist-<brand>`.
   - Caddy віддає їх через `file_server` замість публічних Vite dev-серверів: назовні більше немає вихідного коду, `/@fs/`, HMR та вразливостей dev-сервера.
