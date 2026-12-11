@@ -349,4 +349,25 @@ export async function requestTelegramContact(): Promise<string | boolean | null>
   return null;
 }
 
+/** Бот, у якому клієнт підтверджує номер (кнопка «Поділитися номером телефону»). */
+export function defaultBotUsername(): string {
+  return import.meta.env.VITE_TELEGRAM_BOT_USERNAME || "urban_bites_tst_bot";
+}
 
+/**
+ * Підтвердження номера через бота — єдиний спосіб, який сервер визнає (аудит №5):
+ * бот отримує контакт саме цього Telegram-акаунта, позначає номер підтвердженим,
+ * прив'язує наявний запис клієнта з цим номером і нараховує вітальні бонуси.
+ * Спершу нативний запит контакту; якщо клієнт Telegram його не підтримує — чат бота
+ * з /start verify_phone (Mini App закривається). Повертає true, якщо контакт надіслано.
+ */
+export async function verifyPhoneViaBot(botUsername?: string | null): Promise<boolean> {
+  const result = await requestTelegramContact();
+  if (result) return true;
+  if (result === false) return false; // користувач скасував нативне вікно
+  openTelegramLink(`https://t.me/${botUsername || defaultBotUsername()}?start=verify_phone`);
+  setTimeout(() => {
+    closeMiniApp();
+  }, 100);
+  return false;
+}

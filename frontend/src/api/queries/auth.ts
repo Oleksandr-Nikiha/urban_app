@@ -52,21 +52,6 @@ export function useRegister() {
   });
 }
 
-export function usePhoneLogin() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: { phone: string; full_name?: string; telegram_id?: number | null }) =>
-      api.post<User>("/auth/phone-login", payload),
-    onSuccess: (user) => {
-      if (user.auth_token) {
-        setUserToken(user.auth_token);
-      }
-      qc.setQueryData(keys.me, user);
-      void qc.invalidateQueries({ queryKey: keys.cart });
-    },
-  });
-}
-
 export function useLogout() {
   const qc = useQueryClient();
   return () => {
