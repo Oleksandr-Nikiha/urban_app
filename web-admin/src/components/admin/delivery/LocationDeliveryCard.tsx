@@ -105,7 +105,7 @@ export function LocationDeliveryCard({
           Години прийому доставки
         </label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-lg">
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-2)] p-3">
+          <div className="min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-2)] p-3">
             <span className="block text-[11px] font-medium opacity-70 mb-1.5 flex items-center gap-1.5">
               <span>⏰</span>
               <span>Початок роботи</span>
@@ -122,7 +122,7 @@ export function LocationDeliveryCard({
               style={{ color: "var(--tg-theme-text-color)" }}
             />
           </div>
-          <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-2)] p-3">
+          <div className="min-w-0 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-2)] p-3">
             <span className="block text-[11px] font-medium opacity-70 mb-1.5 flex items-center gap-1.5">
               <span>🌙</span>
               <span>Кінець роботи</span>

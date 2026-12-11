@@ -138,3 +138,26 @@ h1, h2, .font-display {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* iOS Safari: <input type="time|date"> має власну мінімальну ширину та висоту,
+   тож у гріді/модалці вилазить за край екрана, а порожнє значення роздуває
+   поле. Скидаємо нативний вигляд (пікер при дотику відкривається, як і раніше),
+   даємо полю стискатися і тримаємо висоту рядка. */
+@layer base {
+  input[type="time"],
+  input[type="date"],
+  input[type="datetime-local"] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  input[type="time"]::-webkit-date-and-time-value,
+  input[type="date"]::-webkit-date-and-time-value,
+  input[type="datetime-local"]::-webkit-date-and-time-value {
+    min-height: 1.5em;
+    text-align: left;
+  }
+}

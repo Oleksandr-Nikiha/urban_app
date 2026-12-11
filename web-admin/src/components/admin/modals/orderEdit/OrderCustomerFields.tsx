@@ -32,7 +32,7 @@ export function OrderCustomerFields({
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-        <div>
+        <div className="min-w-0">
           <label className="block mb-1 font-semibold opacity-70">Статус замовлення:</label>
           <select
             value={status}
@@ -51,7 +51,7 @@ export function OrderCustomerFields({
           </select>
         </div>
 
-        <div>
+        <div className="min-w-0">
           <label className="block mb-1 font-semibold opacity-70">
             ⏰ Бажаний час (10:30-21:30):
           </label>
@@ -82,7 +82,7 @@ export function OrderCustomerFields({
         )}
 
         <div className="grid grid-cols-2 gap-2">
-          <div>
+          <div className="min-w-0">
             <label className="block mb-1 font-semibold opacity-70">Ім'я клієнта:</label>
             <input
               type="text"
@@ -92,7 +92,7 @@ export function OrderCustomerFields({
               style={{ background: "var(--app-surface-2)" }}
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block mb-1 font-semibold opacity-70">Телефон:</label>
             <input
               type="text"
