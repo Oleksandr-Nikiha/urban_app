@@ -3,11 +3,8 @@ import logging
 import asyncpg
 from fastapi import HTTPException
 
-from src.auth.password import hash_password, verify_password
 from src.auth.telegram_widget import validate_telegram_widget_data
-from src.config import get_settings
 from src.schemas.auth import (
-    PhoneLoginIn,
     TelegramWidgetAuthIn,
     WebProfileUpdateIn,
 )
@@ -35,7 +32,12 @@ class WebAuthService:
         payload: TelegramWidgetAuthIn,
         bot_token: str,
     ) -> UserOut:
-        """Авторизація через офіційний Telegram Login Widget."""
+        """
+        Авторизація через офіційний Telegram Login Widget.
+        Вхід підтверджує Telegram-акаунт, але не номер телефону: is_phone_verified
+        ставить лише бот, коли клієнт ділиться своїм контактом (аудит №5).
+        Вітальні бонуси нараховує теж бот — після підтвердження номера.
+        """
         try:
             validate_telegram_widget_data(payload.model_dump(), bot_token)
         except ValueError as e:
@@ -75,7 +77,6 @@ class WebAuthService:
                         WHEN full_name = '' OR full_name LIKE 'Гість%' THEN $3
                         ELSE full_name
                     END,
-                    is_phone_verified = true,
                     updated_at = now()
                 WHERE telegram_id = $4
                 """,
@@ -102,7 +103,7 @@ class WebAuthService:
                 telegram_id, full_name, first_name, last_name, phone,
                 is_phone_verified, bonus_balance
             )
-            VALUES ($1, $2, $3, $4, '', true, 50)
+            VALUES ($1, $2, $3, $4, '', false, 0)
             RETURNING id, telegram_id, full_name, first_name, last_name, phone,
                       delivery_address, additional_address, is_phone_verified, bonus_balance, token_version
             """,
@@ -113,151 +114,6 @@ class WebAuthService:
         )
         synced = await _sync_user_bonuses(conn, new_row)
         return _user_to_out(synced, bot_token, generate_token=True)
-
-    @classmethod
-    async def auth_phone_login(
-        cls,
-        conn: asyncpg.Connection,
-        payload: PhoneLoginIn,
-        bot_token: str,
-    ) -> UserOut:
-        """
-        Вхід та синхронізація за номером телефону.
-        Токен авторизації видається виключно за умови перевірки пароля або OTP-коду.
-        Для анонімних звернень повертається картка клієнта без токена (generate_token=False).
-        """
-        clean_phone = payload.phone.strip()
-        try:
-            norm_phone = normalize_phone(clean_phone)
-        except Exception:
-            norm_phone = clean_phone
-
-        first_name = (
-            payload.first_name.strip()
-            if payload.first_name
-            else (payload.full_name.split(" ", 1)[0] if payload.full_name else "")
-        )
-        last_name = (
-            payload.last_name.strip()
-            if payload.last_name
-            else (
-                payload.full_name.split(" ", 1)[1]
-                if payload.full_name and " " in payload.full_name
-                else None
-            )
-        )
-        name_parts = [first_name, last_name or ""]
-        full_name = (
-            payload.full_name.strip()
-            if payload.full_name
-            else " ".join(filter(None, name_parts))
-        )
-
-        existing = await conn.fetchrow(
-            """
-            SELECT id, telegram_id, full_name, first_name, last_name, phone,
-                   delivery_address, additional_address, is_phone_verified, bonus_balance, token_version,
-                   password_hash, phone_code, phone_code_expires_at
-            FROM users
-            WHERE phone = $1 OR phone = $2
-            ORDER BY is_phone_verified DESC, id ASC
-            LIMIT 1
-            """,
-            norm_phone,
-            clean_phone,
-        )
-
-        # Перевірка пароля або одноразового коду для видачі токена.
-        # Наявний акаунт без пароля не можна ні відкрити, ні "захопити" новим паролем.
-        no_proof_detail = (
-            "Для цього номера ще немає пароля. Увійдіть через Telegram або "
-            "зверніться до адміністратора закладу."
-        )
-        is_authenticated = False
-        if payload.password:
-            if existing:
-                if not existing.get("password_hash"):
-                    raise HTTPException(status_code=401, detail=no_proof_detail)
-                if not verify_password(payload.password, existing["password_hash"]):
-                    raise HTTPException(status_code=401, detail="Невірний пароль")
-            is_authenticated = True
-        elif payload.code:
-            if existing and existing.get("phone_code"):
-                import datetime
-
-                now = datetime.datetime.now(datetime.UTC)
-                exp = existing.get("phone_code_expires_at")
-                if exp and exp < now:
-                    raise HTTPException(status_code=401, detail="Код підтвердження прострочений")
-                if payload.code.strip() != existing["phone_code"].strip():
-                    raise HTTPException(status_code=401, detail="Невірний код підтвердження")
-                await conn.execute(
-                    "UPDATE users SET phone_code = NULL, phone_code_expires_at = NULL, is_phone_verified = true, updated_at = now() WHERE id = $1",
-                    existing["id"],
-                )
-                is_authenticated = True
-            else:
-                raise HTTPException(status_code=401, detail="Код підтвердження не знайдено або недійсний")
-        elif existing:
-            raise HTTPException(
-                status_code=401,
-                detail=(
-                    "Для входу за цим номером введіть пароль облікового запису"
-                    if existing.get("password_hash")
-                    else no_proof_detail
-                ),
-            )
-
-        is_real_row = existing and not hasattr(existing, "_mock_return_value")
-        if is_real_row:
-            needs_name = not existing["first_name"] and first_name
-            if needs_name:
-                await conn.execute(
-                    """
-                    UPDATE users
-                    SET full_name = COALESCE(NULLIF($1, ''), full_name),
-                        first_name = COALESCE(NULLIF($2, ''), first_name),
-                        last_name = COALESCE(NULLIF($3, ''), last_name),
-                        updated_at = now()
-                    WHERE id = $4
-                    """,
-                    full_name,
-                    first_name,
-                    last_name,
-                    existing["id"],
-                )
-                existing = await conn.fetchrow(
-                    """
-                    SELECT id, telegram_id, full_name, first_name, last_name, phone,
-                           delivery_address, additional_address, is_phone_verified, bonus_balance, token_version
-                    FROM users
-                    WHERE id = $1
-                    """,
-                    existing["id"],
-                )
-
-            synced = await _sync_user_bonuses(conn, existing)
-            return _user_to_out(synced, bot_token, generate_token=is_authenticated)
-
-        pwd_hash = hash_password(payload.password) if payload.password else None
-        new_row = await conn.fetchrow(
-            """
-            INSERT INTO users (
-                telegram_id, full_name, first_name, last_name, phone,
-                is_phone_verified, bonus_balance, password_hash
-            )
-            VALUES (NULL, $1, $2, $3, $4, false, 50, $5)
-            RETURNING id, telegram_id, full_name, first_name, last_name, phone,
-                      delivery_address, additional_address, is_phone_verified, bonus_balance, token_version
-            """,
-            full_name or f"Клієнт {get_settings().loyalty_name}",
-            first_name,
-            last_name,
-            norm_phone,
-            pwd_hash,
-        )
-        synced = await _sync_user_bonuses(conn, new_row)
-        return _user_to_out(synced, bot_token, generate_token=is_authenticated)
 
     @classmethod
     async def get_web_profile(

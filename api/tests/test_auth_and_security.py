@@ -482,26 +482,17 @@ class TestSecurityVulnerabilityFixes:
         )
         assert res_pwd.status_code == 404
 
-    async def test_web_phone_login_success(self, async_client, mock_db_conn):
-        """Наявний акаунт без пароля не віддається анонімно."""
-        mock_db_conn.fetchrow.return_value = {
-            "id": 15,
-            "telegram_id": None,
-            "full_name": "Іван Тестовий",
-            "first_name": "Іван",
-            "last_name": "Тестовий",
-            "phone": "+380931112233",
-            "delivery_address": "вул. Хрещатик, 1",
-            "additional_address": None,
-            "is_phone_verified": True,
-            "bonus_balance": 50,
-        }
-        res_login = await async_client.post(
-            "/api/auth/phone-login",
-            json={"phone": "+380931112233", "full_name": "Іван Тестовий"},
-        )
-        assert res_login.status_code == 401
-        assert "auth_token" not in res_login.json()
+    async def test_web_phone_login_endpoint_removed(self, async_client, mock_db_conn):
+        """Вхід за телефоном без підтвердження прибрано (аудит №5): ні токена, ні нового акаунта."""
+        for body in (
+            {"phone": "+380931112233", "full_name": "Іван Тестовий"},
+            {"phone": "+380931112233", "password": "SecretPass123"},
+            {"phone": "+380931112233", "code": "123456"},
+        ):
+            res = await async_client.post("/api/auth/phone-login", json=body)
+            assert res.status_code in (404, 405)
+        mock_db_conn.fetchrow.assert_not_called()
+        mock_db_conn.execute.assert_not_called()
 
     async def test_admin_notify_rejects_order_without_telegram(self, async_client, mock_db_conn):
         """Сповіщення відхиляється, якщо замовлення з веб-сайту не має telegram_id."""
@@ -743,73 +734,6 @@ class TestSecurityVulnerabilityFixes:
         )
         assert res.status_code == 401
         assert "невірний pin-код" in res.json()["detail"].lower()
-
-    async def test_phone_login_without_password_does_not_issue_auth_token(
-        self, async_client, mock_db_conn
-    ):
-        """Анонімний вхід за телефоном не видає підписаний токен авторизації."""
-        mock_db_conn.fetchrow.return_value = {
-            "id": 100,
-            "telegram_id": None,
-            "full_name": "Гість",
-            "first_name": "Гість",
-            "last_name": None,
-            "phone": "+380501112233",
-            "delivery_address": None,
-            "additional_address": None,
-            "is_phone_verified": False,
-            "bonus_balance": 50,
-            "password_hash": None,
-            "phone_code": None,
-            "phone_code_expires_at": None,
-        }
-        res = await async_client.post(
-            "/api/auth/phone-login",
-            json={"phone": "+380501112233", "full_name": "Гість"},
-        )
-        assert res.status_code == 401
-        assert "auth_token" not in res.json()
-
-    async def test_phone_login_with_password_success_and_failure(
-        self, async_client, mock_db_conn
-    ):
-        """Вхід за паролем: успіх з правильним паролем (токен u1) і 401 з неправильним."""
-        from src.auth.password import hash_password
-
-        pwd_hash = hash_password("SecretPass123")
-        mock_db_conn.fetchrow.return_value = {
-            "id": 101,
-            "telegram_id": None,
-            "full_name": "Користувач",
-            "first_name": "Користувач",
-            "last_name": None,
-            "phone": "+380509990011",
-            "delivery_address": None,
-            "additional_address": None,
-            "is_phone_verified": True,
-            "bonus_balance": 150,
-            "password_hash": pwd_hash,
-            "phone_code": None,
-            "phone_code_expires_at": None,
-        }
-
-        # 1. Неправильний пароль -> 401
-        res_fail = await async_client.post(
-            "/api/auth/phone-login",
-            json={"phone": "+380509990011", "password": "WrongPassword"},
-        )
-        assert res_fail.status_code == 401
-        assert "невірний пароль" in res_fail.json()["detail"].lower()
-
-        # 2. Правильний пароль -> 200 + u1 токен
-        res_ok = await async_client.post(
-            "/api/auth/phone-login",
-            json={"phone": "+380509990011", "password": "SecretPass123"},
-        )
-        assert res_ok.status_code == 200
-        data = res_ok.json()
-        assert data["auth_token"] is not None
-        assert data["auth_token"].startswith("u2.101.0.")
 
     async def test_web_order_bonus_theft_rejected_without_matching_auth(
         self, async_client, mock_db_conn

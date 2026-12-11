@@ -1,5 +1,6 @@
 import contextlib
 import html
+import logging
 import uuid
 from datetime import UTC, datetime
 
@@ -18,6 +19,7 @@ from aiogram.types import (
 
 from src.config import get_settings
 from src.db.connection import (
+    WELCOME_BONUS,
     approve_admin_session,
     get_admin_session_by_code,
     get_admin_session_by_id,
@@ -27,6 +29,8 @@ from src.db.connection import (
     set_user_phone_verified,
 )
 from src.keyboards.admin_login import login_confirm_keyboard, login_request_text
+
+logger = logging.getLogger(__name__)
 
 router = Router(name="start")
 
@@ -204,8 +208,10 @@ async def _prompt_phone_verification(message: Message) -> None:
         one_time_keyboard=True,
     )
     await message.answer(
-        "📱 <b>Верифікація номера телефону</b>\n\n"
-        "Натисніть кнопку нижче, щоб безпечно підтвердити ваш номер телефону через Telegram.",
+        "📱 <b>Підтвердження номера телефону</b>\n\n"
+        "Натисніть кнопку нижче, щоб поділитися номером цього Telegram-акаунта. "
+        f"Після підтвердження — +{WELCOME_BONUS} вітальних бонусів {html.escape(settings.loyalty_name)} "
+        "(одноразово), а на сайті з'являться історія замовлень і бонуси.",
         reply_markup=kb,
     )
 
@@ -309,28 +315,38 @@ async def handle_contact(message: Message) -> None:
         phone = f"+{phone}"
 
     settings = get_settings()
-    success = await set_user_phone_verified(
-        telegram_id=message.from_user.id,
-        phone=phone,
-        full_name=message.from_user.full_name,
-    )
-
-    if success:
-        await message.answer(
-            "✅ <b>Номер телефону успішно верифіковано!</b>\n\n"
-            f"📞 <b>Ваш номер:</b> <code>{phone}</code>\n\n"
-            "Тепер ваш акаунт підтверджено. Ви можете повернутися до замовлень.",
-            reply_markup=ReplyKeyboardRemove(),
+    try:
+        welcome_bonus = await set_user_phone_verified(
+            telegram_id=message.from_user.id,
+            phone=phone,
+            full_name=message.from_user.full_name,
         )
-        await message.answer(
-            "🍕 Бажаєте відкрити меню?",
-            reply_markup=_open_app_keyboard(settings.mini_app_url),
-        )
-    else:
+    except Exception:
+        logger.exception("Не вдалося підтвердити номер для telegram_id=%s", message.from_user.id)
         await message.answer(
             "❌ Не вдалося зберегти номер. Будь ласка, спробуйте пізніше.",
             reply_markup=ReplyKeyboardRemove(),
         )
+        return
+
+    bonus_line = (
+        f"🎁 <b>+{welcome_bonus} вітальних бонусів {html.escape(settings.loyalty_name)}</b> "
+        "уже на вашому рахунку (1 бонус = 1 ₴).\n\n"
+        if welcome_bonus
+        else ""
+    )
+    await message.answer(
+        "✅ <b>Номер телефону підтверджено!</b>\n\n"
+        f"📞 <b>Ваш номер:</b> <code>{phone}</code>\n\n"
+        f"{bonus_line}"
+        "Тепер на сайті та в Mini App доступні історія замовлень і бонуси. "
+        "Якщо сайт відкритий в іншій вкладці — просто поверніться до неї.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
+    await message.answer(
+        "🍕 Бажаєте відкрити меню?",
+        reply_markup=_open_app_keyboard(settings.mini_app_url),
+    )
 
 
 @router.message(Command("admin"))

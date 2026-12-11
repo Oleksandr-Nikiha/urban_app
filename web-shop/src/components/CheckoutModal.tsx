@@ -311,7 +311,7 @@ export function CheckoutModal({
         // Оновлюємо бонуси: списуємо використані (кешбек буде нараховано сервером після виконання)
         const prevProfStr = localStorage.getItem(USER_PROFILE_STORAGE_KEY);
         const prevProf = prevProfStr ? JSON.parse(prevProfStr) : {};
-        const prevBonus = typeof prevProf.bonuses === "number" ? prevProf.bonuses : 50;
+        const prevBonus = typeof prevProf.bonuses === "number" ? prevProf.bonuses : 0;
         const newBonusBalance = Math.max(0, prevBonus - bonusDiscount);
 
         const updatedProf: UserProfile = {
@@ -326,20 +326,18 @@ export function CheckoutModal({
           client_code:
             prevProf.client_code ||
             (createdOrder.telegram_id ? `UB-${createdOrder.telegram_id}` : undefined),
-          is_phone_verified: Boolean(createdOrder.telegram_id || prevProf.is_phone_verified),
-          isAuthenticated: Boolean(
-            prevProf.isAuthenticated || createdOrder.telegram_id || cleanPhone,
-          ),
+          // Стан номера й вхід визначає сервер: замовлення без входу акаунта не створює
+          is_phone_verified: Boolean(prevProf.is_phone_verified),
           auth_token: prevProf.auth_token,
         };
         saveSharedProfile(updatedProf);
 
-        if (updatedProf.phone || updatedProf.telegram_id) {
+        // Профіль на сервері є лише в того, хто увійшов; баланс бонусів веде сервер
+        if (updatedProf.auth_token) {
           void updateWebProfile({
             phone: updatedProf.phone,
             telegram_id: updatedProf.telegram_id,
-            bonus_balance: newBonusBalance,
-          });
+          }).catch(() => {});
         }
 
         // Сповіщаємо інші компоненти (кабінет, відстеження) про нове замовлення

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import {
   closeMiniApp,
+  defaultBotUsername,
   haptic,
   hapticNotify,
   openTelegramLink,
-  requestTelegramContact,
+  verifyPhoneViaBot,
 } from "@/telegram/sdk";
 
 interface PersonalInfoFieldsProps {
@@ -45,32 +46,16 @@ export function PersonalInfoFields({
     haptic("light");
     setIsVerifyingPhone(true);
     try {
-      const contactResult = await requestTelegramContact();
-      if (contactResult) {
+      if (await verifyPhoneViaBot(botUsername)) {
         hapticNotify("success");
+        // Бот обробляє контакт асинхронно — перепитуємо профіль кілька разів
         await onRefetchUser();
-        setTimeout(() => {
-          void onRefetchUser();
-        }, 600);
-        return;
+        setTimeout(() => void onRefetchUser(), 800);
+        setTimeout(() => void onRefetchUser(), 2500);
       }
-      if (contactResult === false) {
-        // Користувач скасував нативне вікно запиту контакту
-        return;
-      }
-    } catch (e) {
-      console.warn("requestTelegramContact error:", e);
     } finally {
       setIsVerifyingPhone(false);
     }
-
-    // Fallback: якщо нативний метод не підтримується — відкриваємо чат і закриваємо Mini App
-    const activeBot = botUsername || "urban_bites_tst_bot";
-    const verifyUrl = `https://t.me/${activeBot}?start=verify_phone`;
-    openTelegramLink(verifyUrl);
-    setTimeout(() => {
-      closeMiniApp();
-    }, 100);
   };
 
   return (
@@ -149,7 +134,7 @@ export function PersonalInfoFields({
               }}
             >
               <p className="opacity-80">
-                Номер не верифіковано. Ви можете підтвердити його в 1 клік через Telegram або перейти в чат бота.
+                Номер не підтверджено. Підтвердіть його в 1 клік через Telegram — з'являться замовлення за цим номером і +50 вітальних бонусів (одноразово).
               </p>
               <button
                 type="button"
@@ -165,7 +150,7 @@ export function PersonalInfoFields({
                 type="button"
                 onClick={() => {
                   haptic("light");
-                  const activeBot = botUsername || "urban_bites_tst_bot";
+                  const activeBot = botUsername || defaultBotUsername();
                   const verifyUrl = `https://t.me/${activeBot}?start=verify_phone`;
                   openTelegramLink(verifyUrl);
                   setTimeout(() => {

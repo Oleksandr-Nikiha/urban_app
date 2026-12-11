@@ -20,7 +20,6 @@ export interface ProfileSettingsTabProps {
   onOpenLoyalty?: () => void;
   onSaveProfile: (updated: UserProfile) => void;
   onLogout: () => void;
-  onOpenPhoneAuth?: () => void;
   onTelegramAuth?: (user: TelegramUser) => void;
   onDisconnectTelegram?: () => void;
 }
@@ -34,7 +33,6 @@ export function ProfileSettingsTab({
   onOpenLoyalty,
   onSaveProfile,
   onLogout,
-  onOpenPhoneAuth,
   onDisconnectTelegram,
 }: ProfileSettingsTabProps) {
   const initialFirstName = profile.first_name || profile.name.split(" ")[0] || "";
@@ -55,6 +53,8 @@ export function ProfileSettingsTab({
   const [error, setError] = useState<string | null>(null);
 
   const botUsername = import.meta.env.VITE_TELEGRAM_BOT_USERNAME || "urban_bites_tst_bot";
+  // Підтвердженим номер робить лише бот (контакт цього Telegram-акаунта), не сайт
+  const isPhoneVerified = Boolean(profile.is_phone_verified);
 
   useEffect(() => {
     setFirstName(profile.first_name || profile.name.split(" ")[0] || "");
@@ -101,7 +101,6 @@ export function ProfileSettingsTab({
 
     const cleanPhone = phone ? normalizeE164Phone(phone) : "";
     const fullName = [firstName.trim(), lastName.trim()].filter(Boolean).join(" ");
-    const isPhoneVerified = Boolean(profile.is_phone_verified || profile.telegram_id);
 
     const updated: UserProfile = {
       ...profile,
@@ -125,7 +124,7 @@ export function ProfileSettingsTab({
   };
 
   const clientCode = profile.client_code || `UB-${profile.telegram_id || "77"}`;
-  const bonusBalance = profile.bonuses ?? 50;
+  const bonusBalance = profile.bonuses ?? 0;
 
   return (
     <form onSubmit={handleSave} className="space-y-5 animate-in fade-in duration-150">
@@ -221,13 +220,13 @@ export function ProfileSettingsTab({
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[#94A3B8]">№ Телефону</span>
-              {profile.is_phone_verified || Boolean(profile.telegram_id) ? (
+              {isPhoneVerified ? (
                 <span className="text-[11px] font-bold text-emerald-400 bg-emerald-950/50 px-2 py-0.5 rounded-full border border-emerald-500/30 flex items-center gap-1">
-                  ✓ Верифіковано (🔒 закріплено)
+                  ✓ Підтверджено (🔒 закріплено)
                 </span>
               ) : (
                 <span className="text-[11px] font-bold text-amber-400 bg-amber-950/50 px-2 py-0.5 rounded-full border border-amber-500/30 flex items-center gap-1">
-                  ⚠️ Не верифіковано
+                  ⚠️ Не підтверджено
                 </span>
               )}
             </div>
@@ -237,19 +236,22 @@ export function ProfileSettingsTab({
               value={phone}
               onChange={handlePhoneChange}
               onKeyDown={handlePhoneKeyDown}
-              disabled={Boolean(profile.is_phone_verified || profile.telegram_id)}
+              disabled={isPhoneVerified}
               placeholder="+380 (XX) XXX-XX-XX"
               className={`w-full bg-[#121417] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-tight text-[#F1F5F9] placeholder:text-[#64748B] ${
-                profile.is_phone_verified || Boolean(profile.telegram_id)
+                isPhoneVerified
                   ? "opacity-60 cursor-not-allowed bg-[#0F1115]"
                   : "focus:outline-none focus:border-[var(--brand-primary,#D34528)]/60 focus:ring-1 focus:ring-[var(--brand-primary,#D34528)]/60"
               }`}
             />
 
-            {!(profile.is_phone_verified || Boolean(profile.telegram_id)) && (
+            {!isPhoneVerified && (
               <div className="rounded-xl p-3 bg-amber-950/30 border border-amber-500/30 text-xs text-amber-300 space-y-2 mt-2 shadow-sm">
                 <p className="leading-relaxed text-[11px]">
-                  Номер не верифіковано. Ви можете змінити його вище та зберегти профіль, або підтвердити поточний номер через наш Telegram-бот.
+                  Номер не підтверджено. Підтвердіть його в нашому Telegram-боті кнопкою «Поділитися
+                  номером телефону» — з'являться ваші замовлення за цим номером і{" "}
+                  <strong>+50 вітальних бонусів</strong>. Після підтвердження поверніться сюди:
+                  статус оновиться сам.
                 </p>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <a
@@ -259,18 +261,8 @@ export function ProfileSettingsTab({
                     className="flex items-center justify-center gap-1.5 bg-[var(--brand-primary,#D34528)] hover:opacity-90 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold transition shadow-sm cursor-pointer"
                   >
                     <span>📱</span>
-                    <span>Підтвердити телефон у боті →</span>
+                    <span>Підтвердити номер у боті →</span>
                   </a>
-                  {onOpenPhoneAuth && (
-                    <button
-                      type="button"
-                      onClick={onOpenPhoneAuth}
-                      className="flex items-center gap-1 bg-[#1F232B] border border-white/10 text-[#CBD5E1] hover:text-white hover:bg-[#252A34] px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer"
-                    >
-                      <span>🔑</span>
-                      <span>Вхід за телефоном / кодом</span>
-                    </button>
-                  )}
                 </div>
               </div>
             )}
@@ -553,14 +545,6 @@ export function ProfileSettingsTab({
             className="text-slate-400 hover:text-slate-200 font-semibold cursor-pointer transition-colors"
           >
             Від'єднати Telegram (@{profile.username || profile.telegram_id})
-          </button>
-        ) : onOpenPhoneAuth ? (
-          <button
-            type="button"
-            onClick={onOpenPhoneAuth}
-            className="text-[var(--brand-primary,#D34528)] hover:underline font-bold cursor-pointer"
-          >
-            Увійти через інший акаунт →
           </button>
         ) : null}
       </div>

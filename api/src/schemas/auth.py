@@ -13,18 +13,6 @@ class TelegramWidgetAuthIn(BaseModel):
     hash: str
 
 
-class PhoneLoginIn(BaseModel):
-    """Вхід за номером телефону на веб-сайті."""
-
-    phone: str
-    full_name: str | None = None
-    first_name: str | None = None
-    last_name: str | None = None
-    telegram_id: int | None = None  # ігнорується сервером: клієнтський ID не є доказом
-    password: str | None = None
-    code: str | None = None
-
-
 class WebProfileUpdateIn(BaseModel):
     """Оновлення профілю клієнта з веб-сайту."""
 

@@ -76,7 +76,6 @@ def main() -> int:
                 [
                     "UserOut",
                     "TelegramWidgetAuthPayload",
-                    "PhoneLoginPayload",
                     "WebProfileUpdatePayload",
                     "BonusTransaction",
                 ],

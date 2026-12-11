@@ -41,18 +41,17 @@ export function App() {
             street: "",
             house: "",
             apartment: "",
-            bonuses: 50,
-            isAuthenticated: true,
+            bonuses: 0,
+            auth_token: getSharedCookie("urban_auth_token"),
           };
         }
       }
 
       if (savedUser && isUserAuthenticated(savedUser)) {
-        const isVerified = Boolean(savedUser.is_phone_verified || savedUser.telegram_id);
         const initialUser: UserProfile = {
           ...savedUser,
-          is_phone_verified: isVerified,
-          bonuses: savedUser.bonuses ?? 50,
+          is_phone_verified: Boolean(savedUser.is_phone_verified),
+          bonuses: savedUser.bonuses ?? 0,
         };
         setUserProfile(initialUser);
 
@@ -69,14 +68,11 @@ export function App() {
                 last_name: serverUser.last_name || initialUser.last_name,
                 phone: serverUser.phone || initialUser.phone,
                 telegram_id: serverUser.telegram_id || initialUser.telegram_id,
-                is_phone_verified:
-                  serverUser.is_phone_verified ||
-                  Boolean(serverUser.telegram_id) ||
-                  Boolean(initialUser.telegram_id),
+                is_phone_verified: serverUser.is_phone_verified,
                 street: initialUser.street || serverUser.delivery_address || "",
                 additional_address: initialUser.additional_address || serverUser.additional_address || "",
                 client_code: serverUser.client_code || initialUser.client_code,
-                bonuses: serverUser.bonus_balance ?? initialUser.bonuses ?? 50,
+                bonuses: serverUser.bonus_balance ?? initialUser.bonuses ?? 0,
                 auth_token: serverUser.auth_token || initialUser.auth_token,
               };
               saveSharedProfile(synced);

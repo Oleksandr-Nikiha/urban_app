@@ -40,6 +40,8 @@ export interface UserCabinetModalProps {
   isAuthenticated?: boolean;
   authReason?: "cabinet" | "checkout" | null;
   onAuthSuccess?: (profile: UserProfile) => void;
+  /** Гість зберіг контакти у вікні входу перед оформленням — повернутися до чекауту. */
+  onGuestCheckout?: () => void;
   brandTitle?: string;
   locationSubtitle?: string;
   cartEmoji?: string;
@@ -54,6 +56,7 @@ export function UserCabinetModal({
   isAuthenticated = false,
   authReason = null,
   onAuthSuccess,
+  onGuestCheckout,
   brandTitle,
   locationSubtitle = `м. ${brand.address.city}`,
   cartEmoji = "🛍️",
@@ -67,7 +70,7 @@ export function UserCabinetModal({
     street: "",
     house: "",
     apartment: "",
-    bonuses: 50,
+    bonuses: 0,
     isAuthenticated: false,
   });
   const [orders, setOrders] = useState<OrderOut[]>([]);
@@ -103,7 +106,7 @@ export function UserCabinetModal({
         street: "",
         house: "",
         apartment: "",
-        bonuses: 50,
+        bonuses: 0,
         isAuthenticated: false,
       };
 
@@ -118,19 +121,18 @@ export function UserCabinetModal({
             street: "",
             house: "",
             apartment: "",
-            bonuses: 50,
-            isAuthenticated: true,
+            bonuses: 0,
+            auth_token: getSharedCookie("urban_auth_token"),
           };
         }
       }
 
       if (savedProf && isUserAuthenticated(savedProf)) {
-        const isVerified = Boolean(savedProf.is_phone_verified || savedProf.telegram_id);
         currentProfile = {
           ...currentProfile,
           ...savedProf,
-          is_phone_verified: isVerified,
-          bonuses: savedProf.bonuses ?? 50,
+          is_phone_verified: Boolean(savedProf.is_phone_verified),
+          bonuses: savedProf.bonuses ?? 0,
           isAuthenticated: true,
         };
         setProfile(currentProfile);
@@ -151,16 +153,13 @@ export function UserCabinetModal({
                   last_name: serverUser.last_name || prev.last_name,
                   phone: serverUser.phone || prev.phone,
                   telegram_id: serverUser.telegram_id || prev.telegram_id,
-                  is_phone_verified:
-                    serverUser.is_phone_verified ||
-                    Boolean(serverUser.telegram_id) ||
-                    Boolean(prev.telegram_id),
+                  is_phone_verified: serverUser.is_phone_verified,
                   street: prev.street || serverUser.street || parsedAddr.street,
                   house: prev.house || serverUser.house || parsedAddr.house,
                   apartment: prev.apartment || serverUser.apartment || parsedAddr.apartment,
                   additional_address: prev.additional_address || serverUser.additional_address || "",
                   client_code: serverUser.client_code || prev.client_code,
-                  bonuses: serverUser.bonus_balance ?? prev.bonuses ?? 50,
+                  bonuses: serverUser.bonus_balance ?? prev.bonuses ?? 0,
                   auth_token: serverUser.auth_token || prev.auth_token,
                 };
                 saveSharedProfile(merged);
@@ -210,6 +209,52 @@ export function UserCabinetModal({
     };
   }, [isOpen, isAuthenticated, profile.phone, profile.telegram_id]);
 
+  // Після підтвердження номера в боті клієнт повертається на вкладку: підтягуємо
+  // з сервера стан номера, телефон і бонуси (змінюються лише на сервері).
+  useEffect(() => {
+    if (!isOpen || !isAuthenticated) return;
+    let lastRefresh = 0;
+    const refresh = () => {
+      if (document.visibilityState !== "visible" || Date.now() - lastRefresh < 2000) return;
+      lastRefresh = Date.now();
+      void fetchWebProfile({
+        telegram_id: profile.telegram_id,
+        phone: profile.phone,
+      }).then((serverUser) => {
+        if (!serverUser) return;
+        setProfile((prev) => {
+          const merged: UserProfile = {
+            ...prev,
+            phone: serverUser.phone || prev.phone,
+            is_phone_verified: serverUser.is_phone_verified,
+            bonuses: serverUser.bonus_balance ?? prev.bonuses ?? 0,
+            client_code: serverUser.client_code || prev.client_code,
+          };
+          if (
+            merged.phone === prev.phone &&
+            merged.is_phone_verified === prev.is_phone_verified &&
+            merged.bonuses === prev.bonuses
+          ) {
+            return prev;
+          }
+          saveSharedProfile(merged);
+          if (onProfileUpdated) onProfileUpdated(merged);
+          return merged;
+        });
+        // Номер щойно підтверджено — з'являються замовлення за ним
+        if (serverUser.is_phone_verified && !profile.is_phone_verified) {
+          void loadOrders(serverUser.phone || profile.phone, profile.telegram_id, true);
+        }
+      });
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [isOpen, isAuthenticated, profile.telegram_id, profile.phone, profile.is_phone_verified]);
+
   const loadOrders = async (
     phone: string,
     telegramId?: number | null,
@@ -251,14 +296,6 @@ export function UserCabinetModal({
       // Сортування від найновіших до старіших
       fetchedOrders.sort((a, b) => b.id - a.id);
       setOrders(fetchedOrders);
-
-      // Оновлюємо бонуси: 50 вітальних + 5% від виконаних замовлень
-      const completedSum = fetchedOrders
-        .filter((o) => o.status === "completed")
-        .reduce((sum, o) => sum + o.total_price, 0);
-      const calculatedBonuses = 50 + Math.floor(completedSum * 0.05);
-
-      setProfile((prev) => ({ ...prev, bonuses: calculatedBonuses }));
     } catch (err) {
       if (!silent) console.error("Помилка завантаження замовлень", err);
     } finally {
@@ -267,10 +304,9 @@ export function UserCabinetModal({
   };
 
   const handleSaveProfile = async (updated: UserProfile) => {
-    const isVerified = Boolean(updated.is_phone_verified || updated.telegram_id);
     const toSave: UserProfile = {
       ...updated,
-      is_phone_verified: isVerified,
+      is_phone_verified: Boolean(updated.is_phone_verified),
     };
     setProfile(toSave);
     saveSharedProfile(toSave);
@@ -308,12 +344,9 @@ export function UserCabinetModal({
           setProfile((prev) => {
             const synced: UserProfile = {
               ...prev,
-              is_phone_verified:
-                userOut.is_phone_verified ||
-                Boolean(userOut.telegram_id) ||
-                Boolean(prev.telegram_id),
+              is_phone_verified: userOut.is_phone_verified,
               client_code: userOut.client_code || prev.client_code,
-              bonuses: userOut.bonus_balance ?? prev.bonuses ?? 50,
+              bonuses: userOut.bonus_balance ?? prev.bonuses ?? 0,
               auth_token: userOut.auth_token || prev.auth_token,
             };
             saveSharedProfile(synced);
@@ -331,18 +364,6 @@ export function UserCabinetModal({
     }
   };
 
-  const handlePhoneAuthSuccess = (updatedProfile: UserProfile) => {
-    setProfile(updatedProfile);
-    saveSharedProfile(updatedProfile);
-    if (onProfileUpdated) onProfileUpdated(updatedProfile);
-    if (onAuthSuccess) {
-      onAuthSuccess(updatedProfile);
-    } else {
-      setCurrentView("profile");
-      void loadOrders(updatedProfile.phone, updatedProfile.telegram_id, false);
-    }
-  };
-
   const handleTelegramAuth = async (user: TelegramUser) => {
     try {
       const userOut = await authTelegramWidget(user);
@@ -353,9 +374,9 @@ export function UserCabinetModal({
         telegram_id: userOut.telegram_id,
         username: user.username,
         avatar_url: user.photo_url || profile.avatar_url,
-        bonuses: Math.max(profile.bonuses, userOut.bonus_balance ?? 50),
+        bonuses: userOut.bonus_balance ?? 0,
         client_code: userOut.client_code || `UB-${userOut.telegram_id}`,
-        is_phone_verified: true,
+        is_phone_verified: userOut.is_phone_verified,
         isAuthenticated: true,
         auth_token: userOut.auth_token || profile.auth_token,
       };
@@ -522,7 +543,7 @@ export function UserCabinetModal({
                     Telegram ✓
                   </span>
                 )}
-                {isAuthenticated && (profile.is_phone_verified || Boolean(profile.telegram_id)) && (
+                {isAuthenticated && profile.is_phone_verified && (
                   <span className="text-[10px] bg-emerald-950/60 text-emerald-300 border border-emerald-500/30 font-semibold px-2 py-0.2 rounded-full">
                     Верифіковано ✓
                   </span>
@@ -549,7 +570,7 @@ export function UserCabinetModal({
               brandName={brandTitle}
               cartEmoji={cartEmoji}
               onTelegramAuth={handleTelegramAuth}
-              onPhoneAuthSuccess={handlePhoneAuthSuccess}
+              onGuestContinue={authReason === "checkout" ? onGuestCheckout : undefined}
               onCancel={isAuthenticated ? () => setCurrentView("profile") : undefined}
             />
           ) : currentView === "orders" ? (
@@ -565,7 +586,7 @@ export function UserCabinetModal({
             />
           ) : currentView === "loyalty" ? (
             <LoyaltyBonusTab
-              bonuses={profile.bonuses ?? 50}
+              bonuses={profile.bonuses ?? 0}
               phone={profile.phone}
               clientCode={profile.client_code}
               telegramId={profile.telegram_id}
@@ -580,7 +601,6 @@ export function UserCabinetModal({
               onOpenLoyalty={() => setCurrentView("loyalty")}
               onSaveProfile={handleSaveProfile}
               onLogout={handleLogout}
-              onOpenPhoneAuth={() => setCurrentView("auth")}
               onTelegramAuth={handleTelegramAuth}
               onDisconnectTelegram={handleDisconnectTelegram}
             />
