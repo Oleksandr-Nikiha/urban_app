@@ -8,6 +8,7 @@ import type {
   PosOrderItemPayload,
   PosShiftClosePayload,
   PosShiftOpenPayload,
+  StaffListItem,
   StaffMember,
 } from "../types";
 
@@ -54,7 +55,7 @@ function authHeaders(extraHeaders: Record<string, string> = {}): Record<string, 
   return headers;
 }
 
-export async function fetchStaffList(): Promise<StaffMember[]> {
+export async function fetchStaffList(): Promise<StaffListItem[]> {
   const res = await fetch(`${API_BASE}/pos/staff`);
   if (!res.ok) throw new Error("Не вдалося завантажити список персоналу");
   return res.json();
@@ -62,7 +63,7 @@ export async function fetchStaffList(): Promise<StaffMember[]> {
 
 export async function authByPin(
   pin: string,
-  staffId?: number
+  staffId: number
 ): Promise<{ token: string; staff: StaffMember }> {
   const res = await fetch(`${API_BASE}/pos/auth/pin`, {
     method: "POST",
@@ -224,11 +225,21 @@ export async function updateOrderItemQty(orderId: number, itemId: number, qty: n
   return res.json();
 }
 
-export async function cancelPosOrder(orderId: number, reason: string, staffName?: string) {
+export async function cancelPosOrder(
+  orderId: number,
+  reason: string,
+  approverStaffId: number,
+  approverPin: string
+) {
+  // PIN керуючого перевіряє сервер; токен сесії офіціанта не змінюється
   const res = await fetch(`${API_BASE}/pos/orders/${orderId}/cancel`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ reason, staff_name: staffName }),
+    body: JSON.stringify({
+      reason,
+      approver_staff_id: approverStaffId,
+      approver_pin: approverPin,
+    }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Помилка скасування замовлення" }));

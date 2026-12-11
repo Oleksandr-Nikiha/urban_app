@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from src.auth.deps import get_current_staff
+from src.auth.deps import get_current_panel_staff
 from src.db.connection import get_pool
 from src.schemas.delivery_address import (
     AdminDeliveryAddressOut,
@@ -18,7 +18,7 @@ async def admin_list_delivery_addresses(
     search: str | None = Query(None, description="Пошук за назвою вулиці"),
     is_active: bool | None = Query(None, description="Фільтр за активністю"),
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """
     Отримання повного списку адрес (включаючи стоплист) для адмін-панелі.
@@ -54,7 +54,7 @@ async def admin_list_delivery_addresses(
 async def admin_create_delivery_address(
     data: DeliveryAddressCreateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Створення нової адреси/вулиці в довіднику."""
     clean_city = data.city.strip()
@@ -87,7 +87,7 @@ async def admin_update_delivery_address(
     address_id: int,
     data: DeliveryAddressUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Оновлення адреси або перемикання стоплиста."""
     updates = []
@@ -139,7 +139,7 @@ async def admin_update_delivery_address(
 async def admin_delete_delivery_address(
     address_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Видалення адреси з довідника."""
     row = await pool.fetchrow(

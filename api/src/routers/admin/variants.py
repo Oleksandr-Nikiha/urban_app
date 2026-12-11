@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
-from src.auth.deps import get_current_staff
+from src.auth.deps import get_current_panel_staff
 from src.db.connection import get_pool
 from src.schemas.admin import (
     AvailabilityUpdateIn,
@@ -19,7 +19,7 @@ async def create_variant(
     product_id: int,
     data: VariantCreateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Додавання розміру / порції для страви."""
     async with pool.acquire() as conn:
@@ -66,7 +66,7 @@ async def update_variant(
     variant_id: int,
     data: VariantUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Редагування варіанту ціни."""
     async with pool.acquire() as conn:
@@ -114,7 +114,7 @@ async def update_variant(
 async def delete_variant(
     variant_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Видалення варіанту ціни."""
     async with pool.acquire() as conn:
@@ -158,7 +158,7 @@ async def toggle_variant_availability(
     variant_id: int,
     data: AvailabilityUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Швидке включення / виключення окремого розміру/варіанту зі стоп-листа."""
     async with pool.acquire() as conn:
@@ -194,7 +194,7 @@ async def toggle_variant_availability(
 @router.get("/variant-choices", response_model=list[VariantSelectorOut])
 async def list_variant_choices(
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Список усіх страв та їхніх варіантів для вибору при додаванні в групу додатків."""
     async with pool.acquire() as conn:

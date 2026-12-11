@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from src.auth.deps import get_current_staff
 from src.config import get_settings
 from src.db.connection import get_pool
+from src.routers.pos.access import ensure_location_access
 from src.schemas.pos import (
     PosShiftCashOpIn,
     PosShiftCloseIn,
@@ -27,6 +28,7 @@ async def get_current_shift(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Отримує поточну відкриту зміну для закладу з розрахованими показниками."""
+    ensure_location_access(staff, location_id)
     async with pool.acquire() as conn:
         shift = await conn.fetchrow(
             """
@@ -93,6 +95,7 @@ async def open_shift(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Відкриває нову касову зміну для закладу."""
+    ensure_location_access(staff, payload.location_id)
     async with pool.acquire() as conn:
         existing = await conn.fetchval(
             "SELECT id FROM pos_shifts WHERE location_id = $1 AND status = 'open'",
@@ -123,6 +126,7 @@ async def add_cash_operation(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Службове внесення або службове вилучення готівки в касі."""
+    ensure_location_access(staff, payload.location_id)
     async with pool.acquire() as conn:
         async with conn.transaction():
             shift = await conn.fetchrow(
@@ -175,6 +179,7 @@ async def close_shift(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Закриває касову зміну (Z-звіт), фіксує фактичну готівку та сповіщає менеджерів."""
+    ensure_location_access(staff, payload.location_id)
     settings = get_settings()
 
     async with pool.acquire() as conn:
@@ -284,7 +289,7 @@ async def close_shift(
     if settings.bot_token and settings.manager_chat_id:
         background_tasks.add_task(
             send_telegram_message,
-            token=settings.bot_token,
+            bot_token=settings.bot_token,
             chat_id=settings.manager_chat_id,
             text=tg_text,
         )

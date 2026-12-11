@@ -1,3 +1,4 @@
+import contextlib
 import html
 import uuid
 from datetime import UTC, datetime
@@ -5,6 +6,7 @@ from datetime import UTC, datetime
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
+    CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -22,8 +24,10 @@ from src.db.connection import (
     get_admin_session_by_id,
     get_manager_by_telegram_id,
     get_user_by_telegram_id,
+    reject_admin_session,
     set_user_phone_verified,
 )
+from src.keyboards.admin_login import login_confirm_keyboard, login_request_text
 
 router = Router(name="start")
 
@@ -97,6 +101,13 @@ async def _process_admin_auth(message: Message, payload: str) -> bool:
         )
         return True
 
+    if session["status"] != "pending":
+        await message.answer(
+            "⌛ <b>Цей запит на вхід уже неактивний.</b>\n\n"
+            "Оновіть сторінку входу на комп'ютері, якщо хочете увійти."
+        )
+        return True
+
     now = datetime.now(UTC)
     if session["expires_at"] < now:
         await message.answer(
@@ -106,25 +117,70 @@ async def _process_admin_auth(message: Message, payload: str) -> bool:
         )
         return True
 
-    settings = get_settings()
-    token = create_admin_token(message.from_user.id, settings.bot_token, days=30)
-    success = await approve_admin_session(session["id"], message.from_user.id, token)
+    # Вхід не схвалюємо автоматично: показуємо, хто просить доступ, і чекаємо кнопки.
+    # Захищає від фішингу, коли менеджеру підсовують чуже посилання чи код.
+    await message.answer(
+        login_request_text(session),
+        reply_markup=login_confirm_keyboard(session["id"]),
+    )
+    return True
 
-    if success:
+
+@router.callback_query(F.data.startswith("adminlogin:"))
+async def handle_admin_login_decision(callback: CallbackQuery) -> None:
+    """Рішення менеджера щодо запиту на вхід в адмінку."""
+    parts = (callback.data or "").split(":", 2)
+    if len(parts) != 3 or parts[1] not in ("ok", "no"):
+        await callback.answer()
+        return
+    try:
+        session_id = uuid.UUID(parts[2])
+    except ValueError:
+        await callback.answer("Некоректний запит", show_alert=True)
+        return
+
+    async def finish(text: str) -> None:
+        if callback.message:
+            with contextlib.suppress(Exception):
+                await callback.message.edit_text(text, reply_markup=None)
+        await callback.answer()
+
+    manager = await get_manager_by_telegram_id(callback.from_user.id)
+    if not manager:
+        await finish("⛔ <b>Доступ до адмін-панелі заборонено.</b>")
+        return
+
+    session = await get_admin_session_by_id(session_id)
+    if not session or session["status"] != "pending" or session["expires_at"] < datetime.now(UTC):
+        await finish(
+            "⌛ <b>Запит на вхід уже неактивний.</b>\n\n"
+            "Оновіть сторінку входу на комп'ютері, якщо хочете увійти."
+        )
+        return
+
+    if parts[1] == "no":
+        await reject_admin_session(session_id)
+        await finish(
+            "🛡 <b>Вхід відхилено.</b>\n\n"
+            "Якщо ви не запитували вхід — хтось намагався отримати доступ до адмінки. "
+            "Нікому не пересилайте коди та посилання входу."
+        )
+        return
+
+    settings = get_settings()
+    token = create_admin_token(callback.from_user.id, settings.bot_token, days=30)
+    if await approve_admin_session(session_id, callback.from_user.id, token):
         role_title = "Головний адміністратор" if manager["role"] == "admin" else "Менеджер"
-        await message.answer(
-            "✅ <b>Вхід на комп'ютері успішно підтверджено!</b>\n\n"
+        await finish(
+            "✅ <b>Вхід на комп'ютері підтверджено!</b>\n\n"
             f"👤 <b>Користувач:</b> {html.escape(manager['full_name'])}\n"
             f"🔑 <b>Роль:</b> {role_title}\n\n"
-            "💻 Адмін-панель у вашому браузері на ПК вже відкривається. "
-            "Ви можете повернутися до роботи за великим екраном."
+            "💻 Адмін-панель у вашому браузері вже відкривається."
         )
     else:
-        await message.answer(
+        await finish(
             "❌ <b>Помилка підтвердження сесії.</b> Спробуйте оновити сторінку на комп'ютері."
         )
-
-    return True
 
 
 async def _prompt_phone_verification(message: Message) -> None:

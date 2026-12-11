@@ -4,7 +4,7 @@ import logging
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
-from src.auth.deps import get_current_staff
+from src.auth.deps import get_current_panel_staff
 from src.config import get_settings
 from src.db.connection import get_pool
 from src.schemas.admin import (
@@ -63,7 +63,7 @@ async def list_admin_orders(
     location_id: int | None = Query(None),
     limit: int = Query(50, ge=1, le=100),
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Список замовлень для менеджера/адміністратора."""
     target_loc = staff["location_id"] if staff["role"] == "manager" else location_id
@@ -102,7 +102,7 @@ async def list_admin_orders(
 async def get_admin_order(
     order_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Детальна інформація про замовлення."""
     async with pool.acquire() as conn:
@@ -202,7 +202,7 @@ async def patch_admin_order_status(
     payload: AdminOrderStatusPatchIn,
     background_tasks: BackgroundTasks,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Швидка зміна статусу замовлення з автоматичним тригером нарахування кешбеку або повернення бонусів."""
     async with pool.acquire() as conn, conn.transaction():
@@ -273,7 +273,7 @@ async def update_admin_order(
     data: AdminOrderUpdateIn,
     background_tasks: BackgroundTasks,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Редагування замовлення: час доставки, позиції, додатки, контакти, статус."""
     status_changed = False
@@ -585,7 +585,7 @@ async def notify_order_updated(
     order_id: int,
     background_tasks: BackgroundTasks,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Надсилання оновленого чека / статусу замовлення клієнту в Telegram."""
     settings = get_settings()

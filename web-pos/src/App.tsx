@@ -30,13 +30,14 @@ import type {
   PosShift,
   Product,
   ProductVariant,
+  StaffListItem,
   StaffMember,
 } from "./types";
 import { playNewOrderChime, playReadyChime } from "./utils/audio";
 
 export function App() {
   // Staff & Lock
-  const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  const [staffList, setStaffList] = useState<StaffListItem[]>([]);
   const [currentStaff, setCurrentStaff] = useState<StaffMember | null>(null);
   const [isLocked, setIsLocked] = useState<boolean>(true);
 
@@ -576,6 +577,7 @@ export function App() {
           <ActiveOrdersView
             orders={orders}
             staffName={currentStaff?.staff_name}
+            staffList={staffList}
             onRefresh={() => loadOrders(false)}
             onUpdateStatus={handleStatusChange}
             onAppendToOrder={handleStartAppend}

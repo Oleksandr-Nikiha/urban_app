@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { authByPin, cancelPosOrder } from "../api/client";
-import type { PosOrder } from "../types";
+import { cancelPosOrder } from "../api/client";
+import type { PosOrder, StaffListItem } from "../types";
 
 interface CancelOrderModalProps {
   order: PosOrder;
-  staffName?: string;
+  staffList: StaffListItem[];
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -19,11 +19,12 @@ const QUICK_REASONS = [
 
 export function CancelOrderModal({
   order,
-  staffName,
+  staffList,
   onClose,
   onSuccess,
 }: CancelOrderModalProps) {
   const [reason, setReason] = useState("");
+  const [approverId, setApproverId] = useState<number | null>(null);
   const [managerPin, setManagerPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -31,6 +32,10 @@ export function CancelOrderModal({
   const handleConfirm = async () => {
     if (!reason.trim()) {
       setErrorMsg("Будь ласка, вкажіть причину скасування");
+      return;
+    }
+    if (approverId === null) {
+      setErrorMsg("Оберіть адміністратора або керуючого, який погоджує скасування");
       return;
     }
     if (!managerPin.trim()) {
@@ -41,17 +46,8 @@ export function CancelOrderModal({
     setLoading(true);
     setErrorMsg(null);
     try {
-      // Перевірка PIN-коду адміністратора/керуючого для запобігання крадіжкам
-      const authRes = await authByPin(managerPin.trim());
-      const role = (authRes.staff?.role || "").toLowerCase();
-      if (!["admin", "manager"].includes(role)) {
-        setErrorMsg("Для скасування чеку потрібен PIN адміністратора або керуючого");
-        setLoading(false);
-        return;
-      }
-
-      const approverName = authRes.staff?.staff_name ? ` (погодив: ${authRes.staff.staff_name})` : "";
-      await cancelPosOrder(order.id, `${reason.trim()}${approverName}`, staffName);
+      // PIN і роль того, хто погоджує, перевіряє сервер
+      await cancelPosOrder(order.id, reason.trim(), approverId, managerPin.trim());
       onSuccess();
     } catch (err: any) {
       setErrorMsg(err.message || "Помилка при скасуванні замовлення");
@@ -144,9 +140,28 @@ export function CancelOrderModal({
           <div className="space-y-1.5 p-3.5 bg-black/40 border border-amber-500/20 rounded-2xl">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-amber-300">
-                🔐 PIN адміністратора:
+                🔐 Погоджує (адміністратор / керуючий):
               </label>
               <span className="text-[10px] text-zinc-500">обовʼязково для скасування</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {staffList.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    setApproverId(s.id);
+                    setErrorMsg(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+                    approverId === s.id
+                      ? "bg-amber-500/20 border-amber-500 text-amber-200"
+                      : "bg-[#0B0D11] border-white/10 text-zinc-400 hover:text-white hover:border-white/20"
+                  }`}
+                >
+                  {s.staff_name}
+                </button>
+              ))}
             </div>
             <input
               type="password"

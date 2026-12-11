@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from src.auth.deps import get_init_data
 from src.config import get_settings
@@ -159,6 +159,7 @@ async def admin_telegram_webapp_login(
 
 @router.post("/session", response_model=AuthSessionOut)
 async def create_auth_session(
+    request: Request,
     pool: asyncpg.Pool = Depends(get_pool),
     settings=Depends(get_settings),
 ):
@@ -166,6 +167,14 @@ async def create_auth_session(
     session_id = uuid.uuid4()
     code = generate_code()
     expires_at = datetime.now(UTC) + timedelta(minutes=10)
+
+    # Дані пристрою для картки підтвердження в боті (захист від фішингу сесії)
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        requester_ip = forwarded.split(",")[-1].strip()
+    else:
+        requester_ip = request.client.host if request.client else None
+    requester_ua = (request.headers.get("user-agent") or "")[:300] or None
 
     async with pool.acquire() as conn:
         # Автоматичне фонове очищення прострочених та використаних сесій (SEC-11)
@@ -179,12 +188,15 @@ async def create_auth_session(
 
         await conn.execute(
             """
-            INSERT INTO admin_auth_sessions (id, code, status, expires_at)
-            VALUES ($1, $2, 'pending', $3)
+            INSERT INTO admin_auth_sessions
+                (id, code, status, expires_at, requester_ip, requester_ua)
+            VALUES ($1, $2, 'pending', $3, $4, $5)
             """,
             session_id,
             code,
             expires_at,
+            requester_ip,
+            requester_ua,
         )
 
     bot_username = await _get_bot_username(settings.bot_token)

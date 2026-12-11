@@ -210,7 +210,16 @@ async def create_web_order(
         )
 
         customer_tg_id = trusted_tg
-        if user_row:
+        is_owner = bool(
+            user_row
+            and authenticated_user
+            and "manager_id" not in authenticated_user
+            and authenticated_user["id"] == user_row["id"]
+        )
+        if user_row and is_owner:
+            # Повідомлення в Telegram і оновлення профілю — лише для авторизованого власника.
+            # Анонім із чужим номером не може ні писати людині від імені бота,
+            # ні змінювати її ім'я та адресу.
             user_dict = dict(user_row)
             customer_tg_id = trusted_tg or user_dict.get("telegram_id")
             await conn.execute(
@@ -228,7 +237,7 @@ async def create_web_order(
                 payload.delivery_address,
                 user_dict.get("id"),
             )
-        else:
+        elif not user_row:
             first_name = clean_name.split(" ", 1)[0] if clean_name else ""
             last_name = clean_name.split(" ", 1)[1] if " " in clean_name else None
             await conn.execute(

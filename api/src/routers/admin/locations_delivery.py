@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from src.auth.deps import get_current_staff
+from src.auth.deps import get_current_panel_staff
 from src.db.connection import get_pool
 from src.schemas.admin import (
     LocationDeliveryAdminOut,
@@ -13,7 +13,7 @@ router = APIRouter()
 
 @router.get("/locations/delivery", response_model=list[LocationDeliveryAdminOut])
 async def list_admin_locations_delivery(
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """
@@ -50,7 +50,7 @@ async def list_admin_locations_delivery(
 async def update_location_delivery(
     location_id: int,
     payload: LocationDeliveryUpdateIn,
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """

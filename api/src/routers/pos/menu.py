@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src.auth.deps import get_current_staff
 from src.db.connection import get_pool
+from src.routers.pos.access import ensure_location_access, ensure_product_access
 from src.schemas.pos import (
     PosProductAvailabilityIn,
 )
@@ -26,6 +27,7 @@ async def get_pos_menu(
     Повне меню для POS-терміналу: категорії, страви, варіанти та групи модифікаторів
     в одному швидкому запиті.
     """
+    ensure_location_access(staff, location_id)
     async with pool.acquire() as conn:
         categories = await conn.fetch(
             """
@@ -138,6 +140,7 @@ async def toggle_pos_product_availability(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Поставити страву в Стоп-лист або зняти зі стоп-листа (тільки персонал)."""
+    await ensure_product_access(pool, staff, product_id)
     async with pool.acquire() as conn:
         res = await conn.execute(
             "UPDATE products SET is_available = $1, updated_at = now() WHERE id = $2",

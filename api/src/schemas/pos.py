@@ -11,8 +11,15 @@ class PosStaffMemberOut(BaseModel):
     location_name: str | None = None
 
 
+class PosStaffPublicOut(BaseModel):
+    """Працівник на екрані вибору POS (публічний список, без ролей і закладів)."""
+
+    id: int
+    staff_name: str
+
+
 class PosPinAuthIn(BaseModel):
-    staff_id: int | None = None
+    staff_id: int  # обов'язковий: PIN перевіряється лише для обраного працівника
     pin: str = Field(..., min_length=4, max_length=10)
 
 
@@ -83,7 +90,10 @@ class PosCloseTableIn(BaseModel):
 
 class PosOrderCancelIn(BaseModel):
     reason: str = Field(..., min_length=2, max_length=300)
-    staff_name: str | None = None
+    staff_name: str | None = None  # ігнорується: ім'я береться з токена
+    # Скасування погоджує адміністратор/керуючий своїм PIN — перевіряється на сервері
+    approver_staff_id: int
+    approver_pin: str = Field(..., min_length=4, max_length=10)
 
 
 class PosOrderItemUpdateQtyIn(BaseModel):

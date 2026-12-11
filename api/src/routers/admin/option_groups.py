@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
-from src.auth.deps import get_current_staff
+from src.auth.deps import get_current_panel_staff
 from src.db.connection import get_pool
 from src.schemas.admin import (
     OptionGroupAdminOut,
@@ -21,7 +21,7 @@ router = APIRouter()
 @router.get("/option-groups", response_model=list[OptionGroupAdminOut])
 async def list_option_groups(
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Список усіх груп додатків (модифікаторів) з кількістю товарів і позицій."""
     async with pool.acquire() as conn:
@@ -44,7 +44,7 @@ async def list_option_groups(
 async def create_option_group(
     data: OptionGroupCreateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Створення нової групи додатків."""
     async with pool.acquire() as conn:
@@ -68,7 +68,7 @@ async def update_option_group(
     group_id: int,
     data: OptionGroupUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Редагування назви або сортування групи додатків."""
     async with pool.acquire() as conn:
@@ -111,7 +111,7 @@ async def update_option_group(
 async def delete_option_group(
     group_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Видалення групи додатків (каскадно видаляє її зі страв та переліку позицій)."""
     async with pool.acquire() as conn, conn.transaction():
@@ -135,7 +135,7 @@ async def delete_option_group(
 async def list_option_group_items(
     group_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Отримання списку позицій у групі додатків з доплатами."""
     async with pool.acquire() as conn:
@@ -159,7 +159,7 @@ async def add_option_group_item(
     group_id: int,
     data: OptionGroupItemCreateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Додавання позиції (варіанту товару) до групи додатків з доплатою."""
     async with pool.acquire() as conn:
@@ -209,7 +209,7 @@ async def update_option_group_item(
     variant_id: int,
     data: OptionGroupItemUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Оновлення ціни або доступності позиції в групі додатків."""
     async with pool.acquire() as conn:
@@ -261,7 +261,7 @@ async def delete_option_group_item(
     group_id: int,
     variant_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    _: asyncpg.Record = Depends(get_current_staff),
+    _: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Видалення позиції з групи додатків."""
     async with pool.acquire() as conn:
@@ -283,7 +283,7 @@ async def attach_option_group_to_product(
     product_id: int,
     data: ProductOptionGroupAttachIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Прикріплення групи додатків до страви з правилами вибору (мін/макс/безкоштовно)."""
     async with pool.acquire() as conn:
@@ -349,7 +349,7 @@ async def update_product_option_group(
     group_id: int,
     data: ProductOptionGroupUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Зміна налаштувань вибору групи додатків для страви."""
     async with pool.acquire() as conn:
@@ -425,7 +425,7 @@ async def detach_option_group_from_product(
     product_id: int,
     group_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Відв'язка групи додатків від страви."""
     async with pool.acquire() as conn:
