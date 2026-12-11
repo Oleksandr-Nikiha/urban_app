@@ -2,14 +2,20 @@ import type {
   Category,
   CreateOrderPayload,
   CustomerData,
+  PosAddItemsPayload,
+  PosAuthResponse,
   PosCashOperationPayload,
   PosCloseTablePayload,
+  PosCustomerRegisterPayload,
+  PosCustomerRegisterResponse,
   PosOrder,
+  PosOrderCancelPayload,
   PosOrderItemPayload,
+  PosOrderItemUpdateQtyPayload,
+  PosPinAuthPayload,
   PosShiftClosePayload,
   PosShiftOpenPayload,
   StaffListItem,
-  StaffMember,
 } from "../types";
 
 export type { CreateOrderPayload };
@@ -84,11 +90,12 @@ export async function fetchStaffList(): Promise<StaffListItem[]> {
 export async function authByPin(
   pin: string,
   staffId: number
-): Promise<{ token: string; staff: StaffMember }> {
+): Promise<PosAuthResponse> {
+  const body: PosPinAuthPayload = { pin, staff_id: staffId };
   const res = await fetch(`${API_BASE}/pos/auth/pin`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pin, staff_id: staffId }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Помилка авторизації" }));
@@ -120,11 +127,12 @@ export async function lookupCustomer(query: string): Promise<CustomerData> {
 export async function registerCustomer(
   phone: string,
   name?: string
-): Promise<{ success: boolean; message: string; customer: CustomerData }> {
+): Promise<PosCustomerRegisterResponse> {
+  const body: PosCustomerRegisterPayload = { phone, name: name || "Client" };
   const res = await posFetch(`${API_BASE}/pos/customer/register`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ phone, name: name || "Client" }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Помилка реєстрації гостя" }));
@@ -175,10 +183,11 @@ export async function addItemsToOrder(
   orderId: number,
   items: PosOrderItemPayload[]
 ) {
+  const body: PosAddItemsPayload = { items };
   const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/items`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ items }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Помилка додавання страв" }));
@@ -233,10 +242,11 @@ export async function removeOrderItem(orderId: number, itemId: number) {
 }
 
 export async function updateOrderItemQty(orderId: number, itemId: number, qty: number) {
+  const body: PosOrderItemUpdateQtyPayload = { qty };
   const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/items/${itemId}/qty`, {
     method: "PATCH",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ qty }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Помилка зміни кількості" }));
@@ -252,14 +262,15 @@ export async function cancelPosOrder(
   approverPin: string
 ) {
   // PIN керуючого перевіряє сервер; токен сесії офіціанта не змінюється
+  const body: PosOrderCancelPayload = {
+    reason,
+    approver_staff_id: approverStaffId,
+    approver_pin: approverPin,
+  };
   const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/cancel`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({
-      reason,
-      approver_staff_id: approverStaffId,
-      approver_pin: approverPin,
-    }),
+    body: JSON.stringify(body),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: "Помилка скасування замовлення" }));

@@ -32,8 +32,8 @@ jobs:
       - name: Перевірка синтаксису
         run: python -m compileall -q api/src bot/src
 
-      - name: Перевірка контрактів фронтенду та web-shared
-        run: python scripts/check_frontend_contracts.py
+      - name: Синхронізація web-shared із сайтами
+        run: python scripts/sync_web_shared.py --check
 
   types:
     name: Типи Python (mypy)
@@ -53,6 +53,47 @@ jobs:
 
       - name: mypy (конфіг — mypy.ini)
         run: mypy
+
+  contracts:
+    name: Контракт API ↔ фронтенди (OpenAPI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+
+      # Схема береться з коду API: застосунок лише імпортується, без БД і Redis
+      - name: Експорт OpenAPI-схеми
+        run: |
+          pip install -q -r api/requirements.txt
+          python scripts/export_openapi.py
+
+      - name: Згенерувати TypeScript-типи
+        working-directory: contracts
+        run: |
+          npm ci --no-audit --no-fund
+          npm run generate
+
+      - name: schema.d.ts актуальний?
+        run: |
+          if ! git diff --exit-code contracts/schema.d.ts; then
+            echo "::error file=contracts/schema.d.ts::Схема API змінилась, а contracts/schema.d.ts ні. Виконайте ./scripts/generate_api_types.sh і закомітьте результат."
+            exit 1
+          fi
+
+      - name: Ручні типи фронтендів відповідають схемі
+        working-directory: contracts
+        run: npm run check
 
   imports:
     name: Імпорт застосунків

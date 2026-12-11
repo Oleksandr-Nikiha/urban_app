@@ -197,9 +197,10 @@ web-pos/      POS-портал для офіціантів і касирів (п
 web-shop/     універсальний шаблон сайту закладу; бренди у web-shop/brands/<назва> (pizza -> 5175, croissants -> 5174)
 web-group/    портал мережі Urban Club (порт 5176)
 web-shared/   спільний код сайтів (типи, утиліти, хуки); синхронізується `scripts/sync_web_shared.py`
+contracts/    типи з OpenAPI-схеми API і перевірка, що ручні типи фронтендів з нею не розійшлися (див. contracts/README.md)
 db/           SQL-міграції (4 зведені файли, див. db/migrations/README.md) та початковий сид каталогу
 caddy/        Прод-образ: multi-stage збірка фронтенду + віддача статики + проксі /api
-scripts/      Розгортання, бекапи, міграції, синхронізація web-shared, E2E-аудит
+scripts/      Розгортання, бекапи, міграції, синхронізація web-shared, генерація типів з OpenAPI, E2E-аудит
 ```
 
 ---
@@ -478,8 +479,9 @@ curl -s -X POST localhost:8010/api/cart/items \
 ruff check api bot e2e                                # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
 mypy                                                  # типи Python в api/src (конфіг — mypy.ini)
-python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 431 автотест (pytest.ini)
+python scripts/sync_web_shared.py --check             # сайти синхронізовані з web-shared
+./scripts/generate_api_types.sh                       # контракт API ↔ фронтенди: OpenAPI → TypeScript → tsc (contracts/README.md)
+pytest                                                # запуск 435 автотестів (pytest.ini)
 pytest e2e                                            # наскрізні тести (потрібен стенд, див. e2e/README.md)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \

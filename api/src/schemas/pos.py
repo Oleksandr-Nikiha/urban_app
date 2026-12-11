@@ -18,6 +18,58 @@ class PosStaffPublicOut(BaseModel):
     staff_name: str
 
 
+# --- Меню POS (GET /pos/menu): категорії → страви → варіанти та групи додатків ---
+
+
+class PosMenuVariantOut(BaseModel):
+    id: int
+    product_id: int
+    label: str
+    price: float
+    weight: str | None = None
+    is_available: bool
+    sort_order: int
+
+
+class PosMenuOptionItemOut(BaseModel):
+    """Один додаток у групі: `id` — запис option_group_items, `variant_id` — те, що йде в замовлення."""
+
+    id: int
+    variant_id: int
+    name: str
+    price: float
+
+
+class PosMenuOptionGroupOut(BaseModel):
+    group_id: int
+    name: str
+    min_select: int
+    max_select: int
+    free_count: int
+    items: list[PosMenuOptionItemOut]
+
+
+class PosMenuProductOut(BaseModel):
+    id: int
+    category_id: int
+    name: str
+    description: str | None = None
+    image_url: str | None = None
+    is_available: bool
+    sort_order: int
+    variants: list[PosMenuVariantOut]
+    option_groups: list[PosMenuOptionGroupOut]
+
+
+class PosMenuCategoryOut(BaseModel):
+    id: int
+    name: str
+    icon: str | None = None
+    parent_id: int | None = None
+    sort_order: int
+    products: list[PosMenuProductOut]
+
+
 class PosPinAuthIn(BaseModel):
     staff_id: int  # обов'язковий: PIN перевіряється лише для обраного працівника
     pin: str = Field(..., min_length=4, max_length=10)

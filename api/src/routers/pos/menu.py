@@ -8,6 +8,7 @@ from src.auth.deps import get_current_staff
 from src.db.connection import get_pool
 from src.routers.pos.access import ensure_location_access, ensure_product_access
 from src.schemas.pos import (
+    PosMenuCategoryOut,
     PosProductAvailabilityIn,
 )
 
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/menu")
+@router.get("/menu", response_model=list[PosMenuCategoryOut])
 async def get_pos_menu(
     location_id: int = Query(..., description="ID закладу (1 - Pizza, 2 - Bakery)"),
     staff: asyncpg.Record = Depends(get_current_staff),

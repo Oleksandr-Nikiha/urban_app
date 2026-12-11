@@ -1,0 +1,14 @@
+{
+  "name": "urban-bites-contracts",
+  "private": true,
+  "description": "TypeScript-типи з OpenAPI-схеми API та перевірка, що ручні типи фронтендів з нею не розійшлися",
+  "type": "module",
+  "scripts": {
+    "generate": "openapi-typescript openapi.json --default-non-nullable false -o schema.d.ts",
+    "check": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}
