@@ -177,7 +177,10 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: web-shop/package-lock.json
+          cache-dependency-path: |
+            web-shop/package-lock.json
+            web-admin/package-lock.json
+            web-pos/package-lock.json
 
       - name: Встановити залежності
         run: npm ci
@@ -241,7 +244,10 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: web-shop/package-lock.json
+          cache-dependency-path: |
+            web-shop/package-lock.json
+            web-admin/package-lock.json
+            web-pos/package-lock.json
 
       - name: Встановити залежності API та e2e
         run: |
@@ -281,6 +287,34 @@ jobs:
           cat ../shop.log
           exit 1
 
+      - name: Зібрати та запустити веб-адмінку
+        working-directory: web-admin
+        run: |
+          npm ci
+          npx vite build
+          nohup npx vite preview --host 127.0.0.1 --port 4178 > ../admin.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:4178/urban-bites/admin/ > /dev/null && exit 0
+            sleep 1
+          done
+          echo "::error::Веб-адмінка не запустилась"
+          cat ../admin.log
+          exit 1
+
+      - name: Зібрати та запустити POS
+        working-directory: web-pos
+        run: |
+          npm ci
+          npx vite build
+          nohup npx vite preview --host 127.0.0.1 --port 4177 > ../pos.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:4177/urban-bites/pos/ > /dev/null && exit 0
+            sleep 1
+          done
+          echo "::error::POS не запустився"
+          cat ../pos.log
+          exit 1
+
       - name: Запуск e2e-тестів
         run: pytest e2e
 
@@ -293,6 +327,8 @@ jobs:
             e2e/artifacts
             api.log
             shop.log
+            admin.log
+            pos.log
           if-no-files-found: ignore
 
   build:
