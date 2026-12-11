@@ -45,39 +45,73 @@ async def get_user_by_telegram_id(telegram_id: int) -> asyncpg.Record | None:
         )
 
 
+WELCOME_BONUS = 50
+
+
 async def set_user_phone_verified(
     telegram_id: int, phone: str, full_name: str | None = None
-) -> bool:
-    """Оновлює або створює запис користувача з верифікованим номером телефону."""
-    async with get_pool().acquire() as conn:
-        existing = await conn.fetchrow(
-            "SELECT id FROM users WHERE telegram_id = $1", telegram_id
+) -> int:
+    """
+    Підтверджує номер, яким клієнт поділився через «Поділитися номером телефону»
+    (контакт належить саме відправнику — це перевіряє обробник). Єдиний спосіб
+    отримати is_phone_verified = true (аудит №5).
+
+    - Якщо Telegram-акаунта ще немає в users, але є запис із цим номером без
+      Telegram (гість сайту чи POS), прив'язуємо акаунт до нього, щоб не плодити
+      дублікатів і не губити бонуси.
+    - Інші записи з цим номером втрачають позначку підтвердження: номер міг
+      перейти до іншої людини, а замовлення за номером бачить лише його власник.
+    - Вітальні бонуси нараховуються один раз на клієнта (унікальний індекс
+      uq_bonus_tx_welcome_per_user).
+
+    Повертає кількість щойно нарахованих вітальних бонусів (0, якщо вже були).
+    """
+    first_name = full_name.split(" ", 1)[0] if full_name else ""
+    last_name = full_name.split(" ", 1)[1] if full_name and " " in full_name else None
+    loyalty_name = get_settings().loyalty_name
+
+    async with get_pool().acquire() as conn, conn.transaction():
+        user_id = await conn.fetchval(
+            "SELECT id FROM users WHERE telegram_id = $1 FOR UPDATE", telegram_id
         )
-        if existing:
+        if user_id:
             await conn.execute(
                 """
                 UPDATE users
-                SET phone = $1,
-                    is_phone_verified = true,
-                    updated_at = now()
-                WHERE telegram_id = $2
+                SET phone = $1, is_phone_verified = true, updated_at = now()
+                WHERE id = $2
                 """,
                 phone,
-                telegram_id,
+                user_id,
             )
         else:
-            first_name = full_name.split(" ", 1)[0] if full_name else ""
-            last_name = (
-                full_name.split(" ", 1)[1]
-                if full_name and len(full_name.split(" ", 1)) > 1
-                else None
+            user_id = await conn.fetchval(
+                """
+                UPDATE users
+                SET telegram_id = $1, is_phone_verified = true, updated_at = now()
+                WHERE id = (
+                    SELECT id FROM users
+                    WHERE phone = $2 AND telegram_id IS NULL
+                    ORDER BY id
+                    LIMIT 1
+                    FOR UPDATE
+                )
+                RETURNING id
+                """,
+                telegram_id,
+                phone,
             )
-            await conn.execute(
+        if not user_id:
+            user_id = await conn.fetchval(
                 """
                 INSERT INTO users (
-                    telegram_id, full_name, first_name, last_name, phone, is_phone_verified
+                    telegram_id, full_name, first_name, last_name, phone,
+                    is_phone_verified, bonus_balance
                 )
-                VALUES ($1, $2, $3, $4, $5, true)
+                VALUES ($1, $2, $3, $4, $5, true, 0)
+                ON CONFLICT (telegram_id) DO UPDATE
+                SET phone = EXCLUDED.phone, is_phone_verified = true, updated_at = now()
+                RETURNING id
                 """,
                 telegram_id,
                 full_name or "Користувач",
@@ -85,7 +119,37 @@ async def set_user_phone_verified(
                 last_name,
                 phone,
             )
-        return True
+
+        await conn.execute(
+            """
+            UPDATE users
+            SET is_phone_verified = false, updated_at = now()
+            WHERE phone = $1 AND id <> $2 AND is_phone_verified
+            """,
+            phone,
+            user_id,
+        )
+
+        granted = await conn.fetchval(
+            """
+            INSERT INTO bonus_transactions (user_id, amount, balance_after, transaction_type, description)
+            SELECT id, $2, bonus_balance + $2, 'welcome', $3
+            FROM users
+            WHERE id = $1
+            ON CONFLICT DO NOTHING
+            RETURNING amount
+            """,
+            user_id,
+            WELCOME_BONUS,
+            f"Вітальні {WELCOME_BONUS} бонусів {loyalty_name} за підтвердження номера",
+        )
+        if granted:
+            await conn.execute(
+                "UPDATE users SET bonus_balance = bonus_balance + $1, updated_at = now() WHERE id = $2",
+                granted,
+                user_id,
+            )
+        return int(granted or 0)
 
 
 async def get_manager_by_telegram_id(telegram_id: int) -> asyncpg.Record | None:
