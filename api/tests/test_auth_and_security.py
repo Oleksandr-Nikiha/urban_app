@@ -588,8 +588,13 @@ class TestSecurityVulnerabilityFixes:
             "phone": "+380501234567",
         }
 
-        image_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-        files = {"file": ("croissant.png", image_bytes, "image/png")}
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 30), (200, 120, 40)).save(buf, format="PNG")
+        files = {"file": ("croissant.png", buf.getvalue(), "image/png")}
         res = await async_client.post(
             "/api/admin/upload",
             files=files,
@@ -598,12 +603,13 @@ class TestSecurityVulnerabilityFixes:
         assert res.status_code == 200
         data = res.json()
         assert data["url"].startswith("/api/uploads/")
-        assert data["filename"].endswith(".png")
+        # Справжнє зображення конвертується у WebP
+        assert data["filename"].endswith(".webp")
 
         # Переконуємось, що файл справді збережений на диск
         saved_file = tmp_path / data["filename"]
         assert saved_file.exists()
-        assert saved_file.read_bytes() == image_bytes
+        assert saved_file.read_bytes()[:4] == b"RIFF"  # контейнер WebP
 
     async def test_admin_upload_image_compression_webp(
         self, async_client, mock_db_conn, test_bot_token, tmp_path, monkeypatch
