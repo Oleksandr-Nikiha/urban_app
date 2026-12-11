@@ -98,8 +98,8 @@ export function TimeSelector({
                     onScheduledDateChange(e.target.value);
                   }
                 }}
-                className="rounded-xl border border-[var(--app-border)] p-2 text-xs font-semibold outline-none cursor-pointer"
-                style={{ background: "var(--app-surface-2)" }}
+                className="min-w-0 flex-1 rounded-xl border border-[var(--app-border)] p-2 text-xs font-semibold outline-none cursor-pointer"
+                style={{ background: "var(--app-surface-2)", color: "var(--tg-theme-text-color)" }}
                 title="Обрати іншу дату"
               />
             </div>
