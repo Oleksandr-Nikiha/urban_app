@@ -1,10 +1,16 @@
 import { useEffect, useState } from "react";
 import { formatWebAddress, parseAddressString } from "../utils/address.ts";
-import { fetchDeliveryAddresses, submitWebOrder, updateWebProfile } from "../api/client.ts";
+import {
+  fetchCaptchaConfig,
+  fetchDeliveryAddresses,
+  submitWebOrder,
+  updateWebProfile,
+} from "../api/client.ts";
 import { useCart } from "../context/CartContext.tsx";
 import { useModalBehavior } from "../hooks/useModalBehavior.ts";
 import type { DeliveryAddress } from "../types/catalog.ts";
 import {
+  type CaptchaConfig,
   LAST_ORDER_STORAGE_KEY,
   type OrderOut,
   type WebOrderCreatePayload,
@@ -30,6 +36,7 @@ import {
 import { getWorkingHoursInfo } from "../utils/workingHours.ts";
 import { AddressFields } from "./checkout/AddressFields.tsx";
 import { CustomerInfoFields } from "./checkout/CustomerInfoFields.tsx";
+import { TurnstileWidget } from "./checkout/TurnstileWidget.tsx";
 import { brand, deliveryHours, fullAddress } from "../brand/index.ts";
 
 export { CUSTOMER_STORAGE_KEY, type SavedCustomer };
@@ -90,6 +97,22 @@ export function CheckoutModal({
   const [streetsList, setStreetsList] = useState<DeliveryAddress[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Капча Turnstile для замовлення без входу (вмикається на сервері)
+  const [captchaConfig, setCaptchaConfig] = useState<CaptchaConfig | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const captchaRequired = !isAuthenticated && Boolean(captchaConfig?.site_key);
+
+  useEffect(() => {
+    if (!isOpen || isAuthenticated) return;
+    let cancelled = false;
+    void fetchCaptchaConfig().then((cfg) => {
+      if (!cancelled) setCaptchaConfig(cfg);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isAuthenticated]);
 
   const resolvedLocationId = locationId ?? brand.locationId;
   const resolvedSource = source ?? brand.orderSource;
@@ -224,6 +247,11 @@ export function CheckoutModal({
 
     const cleanPhone = normalizeE164Phone(phone);
 
+    if (captchaRequired && !captchaToken) {
+      setError("Пройдіть перевірку «Я не робот» над кнопкою замовлення");
+      return;
+    }
+
     let fullAddress: string | null = null;
     if (fulfillmentType === "delivery") {
       if (!street.trim()) {
@@ -275,6 +303,7 @@ export function CheckoutModal({
       bonus_spent: bonusDiscount,
       source: resolvedSource,
       items: orderItems,
+      captcha_token: captchaRequired ? captchaToken : null,
     };
 
     setSubmitting(true);
@@ -358,6 +387,11 @@ export function CheckoutModal({
       const message =
         err instanceof Error ? err.message : "Помилка при оформленні замовлення";
       setError(message);
+      // Токен капчі одноразовий: для наступної спроби потрібен новий
+      if (captchaRequired) {
+        setCaptchaToken(null);
+        setCaptchaReset((n) => n + 1);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -545,6 +579,18 @@ export function CheckoutModal({
               </div>
             )}
           </div>
+
+          {/* Перевірка «Я не робот» для замовлення без входу */}
+          {captchaRequired && captchaConfig?.site_key && (
+            <div className="shrink-0 px-4 sm:px-5 pt-3 bg-[#181B22] border-t border-white/10">
+              <TurnstileWidget
+                siteKey={captchaConfig.site_key}
+                action={captchaConfig.action}
+                resetSignal={captchaReset}
+                onToken={setCaptchaToken}
+              />
+            </div>
+          )}
 
           {/* Підсумок і кнопка відправки */}
           <div className="shrink-0 p-4 sm:p-5 border-t border-white/10 bg-[#181B22] flex items-center justify-between gap-4">

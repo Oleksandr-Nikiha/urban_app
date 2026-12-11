@@ -28,6 +28,8 @@
 	# не блокує, а порушення надсилає в API (POST /api/csp-report → лог api, WARNING «CSP …»).
 	# Коли звітів не лишиться, перейменувати заголовок на Content-Security-Policy і
 	# перенести frame-ancestors з рядка вище в цю політику.
+	# З увімкненою капчею (TURNSTILE_SECRET_KEY) додати https://challenges.cloudflare.com
+	# у script-src і frame-src.
 	header {
 		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://nominatim.openstreetmap.org; frame-src https://oauth.telegram.org; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report; report-to csp"
 		Reporting-Endpoints `csp="/api/csp-report"`

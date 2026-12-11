@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 301 автотест (100% green).
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 321 автотест (100% green).
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -281,6 +281,10 @@ docker compose -f docker-compose.dev.yml restart frontend
 `RATE_LIMIT_ENABLED` | ні | Захист публічних ендпоінтів від спаму через Redis (типово `true`)
 `RATE_LIMIT_REQUESTS` | ні | Ліміт кількості запитів у вікні (типово `120`)
 `RATE_LIMIT_WINDOW_SECONDS` | ні | Вікно підрахунку запитів у секундах (типово `60`)
+`ORDER_LIMIT_WINDOW_SECONDS` | ні | Вікно лімітів на створення замовлень у секундах (типово `600`)
+`ORDER_LIMIT_PER_IP` / `ORDER_LIMIT_PER_PHONE` | ні | Успішних замовлень без входу за вікно з одного IP / на один номер (типово `5` / `3`)
+`ORDER_LIMIT_PER_USER` | ні | Успішних замовлень одного акаунта за вікно, сайт і Mini App разом (типово `10`)
+`TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | ні | Cloudflare Turnstile («Я не робот») на чекауті сайтів для замовлень без входу; порожній секрет — капча вимкнена. Увімкнувши, додайте `https://challenges.cloudflare.com` у `script-src` і `frame-src` CSP
 `CORS_ORIGINS` | ні | Origins через кому; типово Vite на `:5173` або прод-домен
 `API_DEBUG` | ні | Режим налагодження (типово `false`)
 `VITE_API_BASE_URL` | ні | Базовий URL API для фронтенду (типово `/api`)
@@ -364,7 +368,8 @@ GET | `/api/orders` | ✓ | список минулих замовлень по�
 GET | `/api/orders/{id}` | ✓ | деталі замовлення
 POST | `/api/orders/{id}/cancel` | ✓ | скасувати замовлення, поки воно очікує підтвердження
 POST | `/api/orders/{id}/repeat` | ✓ | повторити замовлення в кошик
-POST | `/api/orders/web` | — | замовлення з сайту закладу (гість або авторизований клієнт)
+POST | `/api/orders/web` | — | замовлення з сайту закладу (гість або авторизований клієнт); ліміти успішних замовлень на IP, номер чи акаунт, капча Turnstile для гостя, якщо увімкнена
+GET | `/api/orders/web/captcha` | — | ключ сайту Turnstile для чекауту (`site_key: null` — капча вимкнена)
 GET | `/api/orders/web/history`, `/api/orders/web/{id}` | веб | історія та деталі веб-замовлень
 POST | `/api/auth/telegram-widget` | — | вхід на сайті через Telegram Login Widget (номер не підтверджує — це робить бот)
 GET/POST | `/api/auth/web-profile` | веб | профіль веб-клієнта
@@ -453,7 +458,7 @@ curl -s -X POST localhost:8010/api/cart/items \
 ruff check api bot                                    # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
 python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 301 автотесту (pytest.ini)
+pytest                                                # запуск 321 автотесту (pytest.ini)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile # синтаксис caddy
