@@ -108,7 +108,7 @@ async def get_admin_session_by_id(session_id) -> asyncpg.Record | None:
     async with get_pool().acquire() as conn:
         return await conn.fetchrow(
             """
-            SELECT id, code, telegram_id, token, status, expires_at, requester_ip, requester_ua
+            SELECT id, code, telegram_id, status, expires_at, requester_ip, requester_ua
             FROM admin_auth_sessions
             WHERE id = $1
             """,
@@ -121,7 +121,7 @@ async def get_admin_session_by_code(code: str) -> asyncpg.Record | None:
     async with get_pool().acquire() as conn:
         return await conn.fetchrow(
             """
-            SELECT id, code, telegram_id, token, status, expires_at, requester_ip, requester_ua
+            SELECT id, code, telegram_id, status, expires_at, requester_ip, requester_ua
             FROM admin_auth_sessions
             WHERE code = $1 AND expires_at > NOW() AND status = 'pending'
             ORDER BY created_at DESC 
@@ -131,19 +131,21 @@ async def get_admin_session_by_code(code: str) -> asyncpg.Record | None:
         )
 
 
-async def approve_admin_session(session_id, telegram_id: int, token: str) -> bool:
-    """Підтверджує сесію авторизації адміна."""
+async def approve_admin_session(session_id, telegram_id: int) -> bool:
+    """
+    Підтверджує сесію авторизації адміна. Токен бот не створює: його видає API,
+    коли браузер забирає схвалену сесію (ключ підпису знає лише API).
+    """
     async with get_pool().acquire() as conn:
         result = await conn.execute(
             """
             UPDATE admin_auth_sessions
             SET status = 'approved',
                 telegram_id = $1,
-                token = $2
-            WHERE id = $3 AND status = 'pending' AND expires_at > NOW()
+                token = NULL
+            WHERE id = $2 AND status = 'pending' AND expires_at > NOW()
             """,
             telegram_id,
-            token,
             session_id,
         )
         return result == "UPDATE 1"

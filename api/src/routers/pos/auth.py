@@ -124,6 +124,7 @@ async def verify_staff_pin(
                m.location_id,
                m.pin_code,
                m.telegram_id,
+               m.token_version,
                l.name AS location_name
         FROM managers m
         LEFT JOIN users u ON u.telegram_id = m.telegram_id
@@ -179,13 +180,17 @@ async def auth_pos_by_pin(
     Авторизація співробітника за PIN-кодом.
     - Обов'язковий staff_id: PIN перевіряється лише для обраного працівника
     - Ліміти невдалих спроб на IP та на співробітника (Redis)
-    - Видача підписаного staff-токена (s1...), дійсного лише для /api/pos/*
+    - Видача підписаного staff-токена (s2...), дійсного лише для /api/pos/*
     """
     settings = get_settings()
     async with pool.acquire() as conn:
         row = await verify_staff_pin(conn, request, payload.staff_id, payload.pin)
 
-    token = create_staff_token(staff_id=row["id"], secret_key=settings.bot_token, days=7)
+    token = create_staff_token(
+        staff_id=row["id"],
+        secret_key=settings.token_signing_key(),
+        version=row["token_version"],
+    )
     staff_data = PosStaffMemberOut(
         id=row["id"],
         staff_name=row["staff_name"],

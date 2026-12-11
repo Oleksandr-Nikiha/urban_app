@@ -87,7 +87,8 @@ async def admin_telegram_widget_login(
     async with pool.acquire() as conn:
         manager = await conn.fetchrow(
             """
-            SELECT m.id, m.telegram_id, m.role, m.location_id, m.is_active, u.full_name
+            SELECT m.id, m.telegram_id, m.role, m.location_id, m.is_active, m.token_version,
+                   u.full_name
             FROM managers m
             LEFT JOIN users u ON u.telegram_id = m.telegram_id
             WHERE m.telegram_id = $1
@@ -104,7 +105,9 @@ async def admin_telegram_widget_login(
                 ),
             )
 
-        token = create_admin_token(telegram_id, settings.bot_token)
+        token = create_admin_token(
+            telegram_id, settings.token_signing_key(), version=manager["token_version"]
+        )
         return AdminTokenOut(
             token=token,
             telegram_id=telegram_id,
@@ -133,7 +136,8 @@ async def admin_telegram_webapp_login(
     async with pool.acquire() as conn:
         manager = await conn.fetchrow(
             """
-            SELECT m.id, m.telegram_id, m.role, m.location_id, m.is_active, u.full_name
+            SELECT m.id, m.telegram_id, m.role, m.location_id, m.is_active, m.token_version,
+                   u.full_name
             FROM managers m
             LEFT JOIN users u ON u.telegram_id = m.telegram_id
             WHERE m.telegram_id = $1
@@ -147,7 +151,9 @@ async def admin_telegram_webapp_login(
                 detail="У доступі відмовлено: ви не є діючим адміністратором",
             )
 
-        token = create_admin_token(telegram_id, settings.bot_token)
+        token = create_admin_token(
+            telegram_id, settings.token_signing_key(), version=manager["token_version"]
+        )
         return AdminTokenOut(
             token=token,
             telegram_id=telegram_id,
@@ -216,12 +222,21 @@ async def create_auth_session(
 async def check_auth_session(
     session_id: uuid.UUID,
     pool: asyncpg.Pool = Depends(get_pool),
+    settings=Depends(get_settings),
 ):
-    """Опитування статусу сесії з фронтенду."""
+    """
+    Опитування статусу сесії з фронтенду.
+
+    Бот лише позначає сесію схваленою (status='approved', telegram_id). Токен видає API
+    тут, у момент першого зчитування: так ключ підпису (SECRET_KEY) знає тільки API.
+    Сесія атомарно переходить у 'consumed', тож токен можна отримати лише один раз.
+    """
+    from src.auth.admin_token import create_admin_token
+
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
-            SELECT status, token, expires_at
+            SELECT status, expires_at
             FROM admin_auth_sessions
             WHERE id = $1
             """,
@@ -235,16 +250,30 @@ async def check_auth_session(
         if row["expires_at"] < now and row["status"] == "pending":
             return AuthStatusOut(status="expired", error="Час дії сесії вичерпано")
 
-        token = row["token"] if row["status"] == "approved" else None
+        if row["status"] != "approved":
+            return AuthStatusOut(status=row["status"])
 
-        # Захист: маркуємо схвалену сесію як 'consumed' після першого зчитування токена
-        if row["status"] == "approved":
+        claimed = await conn.fetchrow(
+            """
+            UPDATE admin_auth_sessions s
+            SET status = 'consumed', token = NULL
+            FROM managers m
+            WHERE s.id = $1 AND s.status = 'approved'
+              AND m.telegram_id = s.telegram_id AND m.is_active = true
+            RETURNING s.telegram_id, m.token_version
+            """,
+            session_id,
+        )
+        if not claimed:
+            # Сесію вже забрали, або співробітника деактивували після схвалення.
             await conn.execute(
-                "UPDATE admin_auth_sessions SET status = 'consumed' WHERE id = $1",
+                "UPDATE admin_auth_sessions SET status = 'rejected' "
+                "WHERE id = $1 AND status = 'approved'",
                 session_id,
             )
+            return AuthStatusOut(status="rejected", error="Вхід більше не дійсний")
 
-    return AuthStatusOut(
-        status=row["status"],
-        token=token,
+    token = create_admin_token(
+        claimed["telegram_id"], settings.token_signing_key(), version=claimed["token_version"]
     )
+    return AuthStatusOut(status="approved", token=token)

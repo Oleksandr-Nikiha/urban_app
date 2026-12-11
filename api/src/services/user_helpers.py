@@ -58,10 +58,14 @@ def _user_to_out(
     d["bot_username"] = (
         getattr(settings, "bot_username", "urban_bites_tst_bot") or "urban_bites_tst_bot"
     )
-    if generate_token and d.get("id") and settings.bot_token:
+    if generate_token and d.get("id"):
         from src.auth.admin_token import create_user_token
 
-        d["auth_token"] = create_user_token(d["id"], settings.bot_token)
+        # Версія має прийти з БД (users.token_version), інакше токен одразу буде недійсним
+        # після «вийти на всіх пристроях».
+        d["auth_token"] = create_user_token(
+            d["id"], settings.token_signing_key(), version=int(d.get("token_version") or 0)
+        )
     return UserOut(**d)
 
 

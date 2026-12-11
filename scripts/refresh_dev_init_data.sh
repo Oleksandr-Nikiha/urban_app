@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Перегенеровує VITE_DEV_INIT_DATA у .env і перепіднімає фронтенд-контейнер.
 #
-# Навіщо: підписаний initData живе 24 години (max_age_seconds у валідаторі).
+# Навіщо: API приймає initData INIT_DATA_MAX_AGE_SECONDS після auth_date (типово 6 год;
+# для локальної розробки зручно задати в .env INIT_DATA_MAX_AGE_SECONDS=86400).
 # Після протухання застосунок у браузері отримує 401 на кожен захищений запит,
 # і це виглядає як зламаний код — хоча треба лише оновити рядок.
 #
@@ -35,7 +36,7 @@ if not found:
 open('.env', 'w', encoding='utf-8').write(''.join(out))
 PYEOF
 
-echo "✓ VITE_DEV_INIT_DATA оновлено (дійсний 24 години)"
+echo "✓ VITE_DEV_INIT_DATA оновлено (дійсний INIT_DATA_MAX_AGE_SECONDS, типово 6 год)"
 
 # env_file читається при СТВОРЕННІ контейнера, тож restart тут не допоможе
 if docker compose -f docker-compose.dev.yml ps --status running --services 2>/dev/null | grep -qx frontend; then

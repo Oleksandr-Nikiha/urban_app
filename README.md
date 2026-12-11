@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Rate Limiting та 247 автотестів (100% green).
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Rate Limiting та 276 автотестів (100% green).
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -135,12 +135,13 @@
 
 - **Клієнтське меню та замовлення:** доступні **виключно** з додатку Telegram (iOS, Android, Desktop) або Telegram Web фрейму.
 - **Адмін-панель (`/admin`):** доступна з десктопних браузерів за прямим посиланням (`https://nikiga-ax.duckdns.org/admin`). Будь-які неавторизовані запити до інших сторінок поза Telegram автоматично редиректяться в адмінку, а кнопки «До меню» в адмінці приховуються.
-- **Захист API:** ендпоінти каталогу (`/api/categories`, `/api/products`), локацій та доставки захищені залежністю `require_telegram_or_staff` (вимагають підпис `initData` або токен персоналу).
-- **Ролі персоналу:** адмін-панель (`/api/admin/*`) — лише `admin` і `manager` з токеном адмінки (`get_current_panel_staff`); токен POS (`s1.*`, вхід за PIN) працює тільки в `/api/pos/*`. Офіціант і касир бачать і змінюють лише свій заклад (`routers/pos/access.py`).
+- **Захист API:** каталог (`/api/categories`, `/api/products`), заклади та довідник доставки публічні — їх читають сайти закладів без Telegram; персональні дані (профіль, кошик, замовлення) вимагають `initData`, токен клієнта або персоналу. Обхід кешу каталогу (`bypass_cache`) — лише з підписаним токеном персоналу.
+- **Ролі персоналу:** адмін-панель (`/api/admin/*`) — лише `admin` і `manager` з токеном адмінки (`get_current_panel_staff`); токен POS (`s2.*`, вхід за PIN) працює тільки в `/api/pos/*`. Офіціант і касир бачать і змінюють лише свій заклад (`routers/pos/access.py`).
 - **Вхід в адмінку через бота:** бот не схвалює вхід автоматично — показує пристрій та IP, що запросили вхід, і чекає кнопки «Так, це я» / «Це не я».
 - **POS:** PIN перевіряється лише для обраного працівника, з блокуванням підбору на IP і на співробітника; публічний список персоналу без ролей; скасування чека погоджує керуючий своїм PIN на сервері.
 - **Завантаження фото:** зберігаються лише файли, які Pillow розпізнав як зображення (конвертація у WebP), інакше 400.
 - **Анонімні веб-замовлення:** не змінюють чужий акаунт і не надсилають людині повідомлень від бота — це лише для авторизованого власника номера.
+- **Токени сесій:** адмінка (`v2.*`, 14 днів), сайт (`u2.*`, 30 днів), POS (`s2.*`, 7 днів) і відстеження замовлення (`ot2.*`, 30 днів) підписуються окремим `SECRET_KEY`, а не токеном бота. Номер версії в підписі (`managers.token_version` / `users.token_version`) дає «вийти на всіх пристроях» (`POST /api/admin/me/logout-all`, `POST /api/auth/logout-all`), а адміну — завершити сесії співробітника (`POST /api/admin/managers/{id}/revoke-sessions`, також при деактивації). Токен входу через бота видає API, бот ключа не знає. `initData` приймається 6 год (`INIT_DATA_MAX_AGE_SECONDS`).
 
 **Заплановано:** Telegram Payments (Фаза 4) — див. [Development.md](Development.md).
 
@@ -261,6 +262,8 @@ docker compose -f docker-compose.dev.yml restart frontend
 `POSTGRES_PASSWORD` | для проду | Пароль до бази даних PostgreSQL
 `DATABASE_URL` | так | DSN PostgreSQL, напр. `postgresql://user:pass@host:5432/urban_app_db`
 `BOT_TOKEN` | так | Токен від BotFather; ним же валідується `initData`
+`SECRET_KEY` | так для проду | Ключ підпису токенів сесій (≥ 32 символи, `openssl rand -hex 32`). Без нього API підписує токени `BOT_TOKEN` і попереджає в лозі; зміна ключа завершує всі сесії
+`INIT_DATA_MAX_AGE_SECONDS` | ні | Скільки секунд після відкриття Mini App приймається `initData` (типово `21600` = 6 год)
 `MINI_APP_URL` | так | HTTPS-URL Mini App для кнопки в боті
 `BOT_USERNAME` | ні | Username бота без `@` (для посилань `startapp=order_<id>` у повідомленнях)
 `UPLOADS_DIR` | ні | Каталог завантажених фото страв (типово `/app/uploads`)
@@ -398,7 +401,9 @@ GET/POST/PATCH/DELETE | `/api/pos/*` | персонал | POS: `/staff`, `/auth/
 python3 scripts/generate_test_init_data.py "$BOT_TOKEN"
 ```
 
-Рядок діє **24 години**. Коли протухне, фронтенд почне отримувати `401` —
+API приймає рядок `INIT_DATA_MAX_AGE_SECONDS` після `auth_date`: типово **6 годин**
+(для локальної розробки можна задати в `.env` `INIT_DATA_MAX_AGE_SECONDS=86400`).
+Коли протухне, фронтенд почне отримувати `401` —
 оновити разом із перезапуском контейнера можна одною командою:
 
 ```bash
@@ -410,7 +415,7 @@ python3 scripts/generate_test_init_data.py "$BOT_TOKEN"
 **Swagger.** Відкрити `http://localhost:8010/docs` → **Authorize** → вставити рядок.
 Він застосується до всіх захищених ендпоінтів одразу.
 
-**curl.** Зручно покласти рядок у змінну — він дійсний 24 години:
+**curl.** Зручно покласти рядок у змінну — він дійсний `INIT_DATA_MAX_AGE_SECONDS`:
 
 ```bash
 export INIT_DATA=$(python3 scripts/generate_test_init_data.py "$BOT_TOKEN" | tail -2 | head -1)
@@ -445,7 +450,7 @@ curl -s -X POST localhost:8010/api/cart/items \
 ruff check api bot                                    # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
 python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 247 автотестів (pytest.ini)
+pytest                                                # запуск 276 автотестів (pytest.ini)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile # синтаксис caddy
@@ -554,8 +559,9 @@ PR вітаються — див. [CONTRIBUTING.md](CONTRIBUTING.md).
 ## Безпека
 
 Ніколи не комітьте `.env`: він містить `BOT_TOKEN`, яким підписується `initData`,
-і креденшели БД. Файл занесений у `.gitignore` та `.dockerignore`.
-Якщо токен усе ж витік — відкличте його через `/revoke` у BotFather.
+`SECRET_KEY`, яким підписуються сесії, і креденшели БД. Файл занесений у `.gitignore` та `.dockerignore`.
+Якщо токен бота витік — відкличте його через `/revoke` у BotFather. Якщо витік `SECRET_KEY` —
+згенеруйте новий: усі сесії завершаться, і всім доведеться увійти заново.
 
 ## Ліцензія
 

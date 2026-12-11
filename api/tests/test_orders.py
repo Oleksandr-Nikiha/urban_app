@@ -527,6 +527,8 @@ class TestOrderHistoryAndDetailsApi:
         res_unauth = await async_client.get("/api/orders/web/history?phone=%2B380931234567")
         assert res_unauth.status_code == 401
 
+        # Версія токена адмінки збігається з managers.token_version
+        mock_db_conn.fetchval.return_value = 0
         mock_db_conn.fetchrow.return_value = {
             "id": 99,
             "telegram_id": 999999999,

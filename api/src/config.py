@@ -1,6 +1,10 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Мінімальна довжина SECRET_KEY: 32 символи (openssl rand -hex 32 дає 64).
+SECRET_KEY_MIN_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -13,6 +17,11 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379/0"
     bot_token: str
     fallback_bot_tokens: str = ""
+    # Ключ підпису токенів сесій (v2/u2/s2/ot2). Окремо від BOT_TOKEN, щоб витік
+    # токена бота не дозволяв підробити сесію. Згенерувати: openssl rand -hex 32
+    secret_key: str = ""
+    # Скільки секунд після відкриття Mini App приймається Telegram initData.
+    init_data_max_age_seconds: int = 6 * 3600
     bot_username: str = "urban_bites_tst_bot"
     mini_app_url: str = "https://nikiga-ax.duckdns.org"
     manager_chat_id: int | None = None
@@ -33,6 +42,25 @@ class Settings(BaseSettings):
 
     def fallback_bot_token_list(self) -> list[str]:
         return [t.strip() for t in self.fallback_bot_tokens.split(",") if t.strip()]
+
+    @field_validator("secret_key")
+    @classmethod
+    def _check_secret_key(cls, value: str) -> str:
+        value = value.strip()
+        if value and len(value) < SECRET_KEY_MIN_LENGTH:
+            raise ValueError(
+                f"SECRET_KEY закороткий: потрібно щонайменше {SECRET_KEY_MIN_LENGTH} символи "
+                "(openssl rand -hex 32)"
+            )
+        return value
+
+    def token_signing_key(self) -> str:
+        """Ключ підпису токенів сесій: SECRET_KEY, а без нього (застарілий режим) — BOT_TOKEN."""
+        return self.secret_key or self.bot_token
+
+    def token_fallback_keys(self) -> list[str]:
+        """Додаткові ключі перевірки. Із заданим SECRET_KEY токени бота не приймаються."""
+        return [] if self.secret_key else self.fallback_bot_token_list()
 
     # Redis-кешування публічного каталогу (PERF-3)
     catalog_cache_enabled: bool = True

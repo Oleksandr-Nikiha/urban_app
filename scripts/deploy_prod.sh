@@ -44,6 +44,12 @@ if [ -z "$BOT_TOKEN" ] || [[ "$BOT_TOKEN" == *"your-bot-token"* ]]; then
     exit 1
 fi
 
+SECRET_KEY=$(grep -E '^SECRET_KEY=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
+if [ ${#SECRET_KEY} -lt 32 ] || [[ "$SECRET_KEY" == *"change_me"* ]]; then
+    echo "❌ Помилка: SECRET_KEY не налаштовано (потрібно ≥ 32 символи): openssl rand -hex 32"
+    exit 1
+fi
+
 POSTGRES_PASSWORD=$(grep -E '^POSTGRES_PASSWORD=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
 if [ -z "$POSTGRES_PASSWORD" ] || [[ "$POSTGRES_PASSWORD" == *"change_me"* ]]; then
     echo "❌ Помилка: POSTGRES_PASSWORD не налаштовано або є ненадійним!"

@@ -120,6 +120,10 @@ async def update_manager(
         if data.is_active is not None:
             params.append(data.is_active)
             updates.append(f"is_active = ${len(params)}")
+            if data.is_active is False:
+                # Деактивація завершує всі сесії: інакше після повторної активації
+                # старі токени знову запрацювали б.
+                updates.append("token_version = token_version + 1")
 
         if updates:
             updates.append("updated_at = now()")
@@ -128,12 +132,15 @@ async def update_manager(
                 *params,
             )
 
+        # LEFT JOIN: у працівника каси, що входить лише за PIN, немає Telegram-акаунта.
         row = await conn.fetchrow(
             """
-            SELECT m.id, m.telegram_id, u.full_name, u.phone, m.role,
+            SELECT m.id, m.telegram_id,
+                   COALESCE(u.full_name, m.staff_name, 'Співробітник') AS full_name,
+                   COALESCE(u.phone, '') AS phone, m.role,
                    m.location_id, l.name AS location_name, m.is_active
             FROM managers m
-            JOIN users u ON u.telegram_id = m.telegram_id
+            LEFT JOIN users u ON u.telegram_id = m.telegram_id
             LEFT JOIN locations l ON l.id = m.location_id
             WHERE m.id = $1
             """,
@@ -141,6 +148,26 @@ async def update_manager(
         )
 
     return ManagerOut(**dict(row))
+
+
+@router.post("/managers/{manager_id}/revoke-sessions")
+async def revoke_manager_sessions(
+    manager_id: int,
+    pool: asyncpg.Pool = Depends(get_pool),
+    admin: asyncpg.Record = Depends(get_current_admin),
+):
+    """
+    Завершує всі сесії співробітника (адмін-панель і POS) на всіх пристроях.
+    Наприклад, якщо втрачено телефон або планшет із відкритою адмінкою чи касою.
+    """
+    async with pool.acquire() as conn:
+        result = await conn.execute(
+            "UPDATE managers SET token_version = token_version + 1 WHERE id = $1",
+            manager_id,
+        )
+    if result != "UPDATE 1":
+        raise HTTPException(status_code=404, detail="Менеджера не знайдено")
+    return {"status": "ok", "message": "Усі сесії співробітника завершено"}
 
 
 @router.delete("/managers/{manager_id}")
