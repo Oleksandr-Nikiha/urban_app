@@ -226,7 +226,7 @@ export interface AdminMe {
 
 export interface Manager {
   id: number;
-  telegram_id: number;
+  telegram_id: number | null;
   full_name: string;
   phone: string;
   role: "admin" | "manager";

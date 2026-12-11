@@ -16,7 +16,7 @@ export function ManagerModal({
 }) {
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(initialUser);
   const [telegramId, setTelegramId] = useState(
-    manager
+    manager?.telegram_id != null
       ? String(manager.telegram_id)
       : initialUser?.telegram_id
       ? String(initialUser.telegram_id)

@@ -4,6 +4,7 @@ import {
   useAdminManagers,
   useUpdateManager,
   useDeleteManager,
+  useRevokeManagerSessions,
 } from "@/api/queries";
 import type { Location, Manager } from "@/api/types";
 import { ErrorBox, Spinner } from "@/components/ui";
@@ -24,6 +25,7 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
 
   const updateManager = useUpdateManager();
   const deleteManager = useDeleteManager();
+  const revokeSessions = useRevokeManagerSessions();
 
   if (isPending) return <Spinner />;
   if (error) return <ErrorBox message={error.message} />;
@@ -114,6 +116,27 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
                       title="Редагувати"
                     >
                       ✏️
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Завершити всі сесії ${m.full_name}? Адмінку й касу доведеться відкрити заново на всіх пристроях.`,
+                          )
+                        ) {
+                          hapticNotify("warning");
+                          revokeSessions.mutate(m.id, {
+                            onSuccess: () => window.alert("Сесії співробітника завершено."),
+                            onError: (e) => window.alert(e.message),
+                          });
+                        }
+                      }}
+                      disabled={revokeSessions.isPending}
+                      className="opacity-60 hover:opacity-100 text-xs disabled:opacity-30"
+                      title="Завершити всі сесії (адмінка та POS)"
+                      aria-label="Завершити всі сесії співробітника"
+                    >
+                      🔒
                     </button>
                     <button
                       onClick={() => {
