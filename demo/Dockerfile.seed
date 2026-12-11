@@ -1,0 +1,13 @@
+# Одноразове наповнення демо-бази (каталог, персонал із відомими PIN, замовлення).
+# Контекст збірки — корінь репозиторію; запускається з docker-compose.demo.yml після міграцій.
+FROM python:3.12-slim
+
+WORKDIR /app
+RUN pip install --no-cache-dir asyncpg
+
+# Лише потрібне: хешування PIN (stdlib), сид каталогу та сам скрипт
+COPY api/src/auth/password.py ./api/src/auth/password.py
+COPY db/seed ./db/seed
+COPY scripts/seed_demo.py ./scripts/seed_demo.py
+
+CMD ["python", "scripts/seed_demo.py"]

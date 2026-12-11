@@ -22,6 +22,46 @@
 
 ---
 
+## Демо
+
+Увесь стенд піднімається **однією командою** — без Telegram-бота, зовнішньої БД і `.env`. Потрібен лише Docker:
+
+```bash
+./scripts/demo.sh        # перша збірка триває кілька хвилин, далі — секунди
+```
+
+Усередині: PostgreSQL і Redis, міграції, API, усі фронтенди (сайт закладу з піцою й кафе, Mini App, POS, адмінка, портал) за одним Caddy на `http://localhost:8080/urban-bites/`. База наповнюється вигаданими даними: повний каталог обох закладів, 5 співробітників, 12 клієнтів, два тижні історії замовлень (112 штук, з вихідними й піками обідніх годин) і кілька «живих» замовлень на сьогодні в різних статусах — тож аналітика, POS і модерація одразу мають що показати.
+
+| Що | Де | Вхід |
+| --- | --- | --- |
+| Сайт закладу (піца) | `/urban-bites/restaurants/` | гостем, без входу |
+| Сайт закладу (кафе) | `/urban-bites/cafe/` | гостем, без входу |
+| POS-термінал | `/urban-bites/pos/` | PIN: офіціант Оксана `4821`, касир Денис `1357`, менеджер Ірина `2468`, адмін `7391` |
+| Веб-адмінка | `/urban-bites/admin/` | `./scripts/demo.sh admin` друкує токен і рядок для консолі браузера (вхід через Telegram у демо немає) |
+| Mini App | `/urban-bites/app/` | відкривається в Telegram; у браузері потрібен підписаний `initData` (як це робить `scripts/capture_screenshots.py`) |
+
+Інші команди: `./scripts/demo.sh check` (димова перевірка: усі сторінки, API й дані на місці), `status`, `logs`, `down` (зупинити, дані лишаються), `reset` (стерти дані; наступний запуск наповнить базу з нуля). Порт змінюється `DEMO_PORT=9090 ./scripts/demo.sh`.
+
+> Стенд слухає лише `127.0.0.1`, а його токен бота, ключ підпису й PIN-коди — **публічні вигадані значення** з репозиторію. Не виставляйте його в інтернет і не використовуйте ці значення деінде.
+
+<p>
+  <img src="docs/screenshots/admin-analytics.webp" alt="Аналітика адмінки" width="49%">
+  <img src="docs/screenshots/admin-orders.webp" alt="Замовлення в адмінці" width="49%">
+</p>
+<p>
+  <img src="docs/screenshots/pos-terminal.webp" alt="POS-термінал офіціанта" width="49%">
+  <img src="docs/screenshots/admin-staff.webp" alt="Штат і ролі" width="49%">
+</p>
+<p>
+  <img src="docs/screenshots/shop.webp" alt="Сайт закладу" width="60%">
+  <img src="docs/screenshots/miniapp-menu.webp" alt="Mini App: меню" width="17%">
+  <img src="docs/screenshots/miniapp-product.webp" alt="Mini App: страва" width="17%">
+</p>
+
+Скриншоти знімає `scripts/capture_screenshots.py` із працюючого демо (потрібен `playwright` з `e2e/requirements.txt`; з `pillow` знімки стискаються у WebP, без нього лишаються PNG): `python scripts/capture_screenshots.py`. Фото страв у каталозі недоступні, тому у кадрі їх замінює нейтральна плитка. Усі дані на знімках вигадані.
+
+---
+
 ## Можливості
 
 **Готово:**
@@ -197,6 +237,7 @@ web-pos/      POS-портал для офіціантів і касирів (п
 web-shop/     універсальний шаблон сайту закладу; бренди у web-shop/brands/<назва> (pizza -> 5175, croissants -> 5174)
 web-group/    портал мережі Urban Club (порт 5176)
 web-shared/   спільний код сайтів (типи, утиліти, хуки); синхронізується `scripts/sync_web_shared.py`
+demo/         образ демо-стенда (збірка всіх фронтендів за Caddy) і сид; запуск — `./scripts/demo.sh` (див. «Демо»)
 contracts/    типи з OpenAPI-схеми API і перевірка, що ручні типи фронтендів з нею не розійшлися (див. contracts/README.md)
 db/           SQL-міграції (4 зведені файли, див. db/migrations/README.md) та початковий сид каталогу
 caddy/        Прод-образ: multi-stage збірка фронтенду + віддача статики + проксі /api
@@ -206,6 +247,8 @@ scripts/      Розгортання, бекапи, міграції, синхр
 ---
 
 ## Швидкий старт
+
+> Щоб лише подивитися, як усе працює, бота й БД налаштовувати не треба — див. [Демо](#демо).
 
 ### Передумови
 
@@ -484,6 +527,7 @@ python scripts/sync_web_shared.py --check             # сайти синхро�
 pytest                                                # запуск 435 автотестів (pytest.ini)
 pytest e2e                                            # наскрізні тести (потрібен стенд, див. e2e/README.md)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
+./scripts/demo.sh && ./scripts/demo.sh check          # демо-стенд піднімається й наповнений (у CI — джоб «Демо-стенд»)
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile # синтаксис caddy
 ```

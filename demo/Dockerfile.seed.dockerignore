@@ -1,0 +1,12 @@
+# Контекст demo/Dockerfile.seed — корінь репозиторію, а кореневий .dockerignore відсікає scripts/ і db/seed.
+# Для цього образу вони потрібні, тож правила тут свої (секрети й залежності не пропускаємо).
+.git
+.env
+.env.*
+!.env.example
+.venv/
+**/node_modules
+**/dist
+**/dist-*
+**/__pycache__
+e2e/artifacts
