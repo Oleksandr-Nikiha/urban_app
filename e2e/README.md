@@ -1,0 +1,52 @@
+# Наскрізні (e2e) тести
+
+Перевіряють усю ланку: **міграції + сид у PostgreSQL → реальний API → зібраний сайт закладу
+(web-shop, бренд `pizza`) → справжній браузер Chromium**. Юніт-тести бекенду (`api/tests`) працюють
+на моках і цього не бачать.
+
+Що покрито:
+
+- `test_api_smoke.py` — health, каталог із сиду, гостьове замовлення «створено → читається за токеном»,
+  відхилення хибних замовлень, доступ до історії, ліміт замовлень на номер (потрібен Redis);
+- `test_shop_guest_checkout.py` — меню з БД, повний шлях гостя «+ → В кошик → Оформити → Самовивіз →
+  Підтвердити» з перевіркою, що замовлення справді збережене, і порожня форма, що замовлення не створює.
+
+Браузер герметичний: усе, крім `127.0.0.1`, недоступне (`--host-resolver-rules`), тож шрифти й картинки
+з інтернету результат не змінюють. Запити сайту до `/urban-bites/api/…` перенаправляються на API так,
+як це робить Caddy у продакшні. Якщо тест із браузером падає, знімок сторінки лежить у `e2e/artifacts/`.
+
+## Локальний запуск
+
+Потрібні: Docker (для Postgres і Redis), Python 3.12, Node 22.
+
+```bash
+# 1. Postgres і Redis
+docker run -d --name e2e-pg -e POSTGRES_USER=e2e -e POSTGRES_PASSWORD=e2e -e POSTGRES_DB=urban_e2e \
+  -p 127.0.0.1:55432:5432 postgres:16-alpine
+docker run -d --name e2e-redis -p 127.0.0.1:56379:6379 redis:7-alpine
+
+# 2. Міграції та сид
+export DATABASE_URL=postgresql://e2e:e2e@127.0.0.1:55432/urban_e2e
+python scripts/migrate.py
+docker exec -i e2e-pg psql -q -U e2e -d urban_e2e < db/seed/seed_catalog.sql
+
+# 3. API (ліміти піднято, інакше 120 запитів/хв з IP не вистачає на весь прогін)
+cd api
+BOT_TOKEN=123456:e2e-test-token SECRET_KEY=$(openssl rand -hex 32) REDIS_URL=redis://127.0.0.1:56379/0 \
+  ORDER_LIMIT_PER_IP=100 RATE_LIMIT_REQUESTS=1000 \
+  python -m uvicorn src.main:app --port 8000 &
+cd ..
+
+# 4. Сайт
+cd web-shop && npm ci && BRAND=pizza npm run build && npx vite preview --host 127.0.0.1 --port 4175 &
+
+# 5. Тести
+pip install -r e2e/requirements.txt && playwright install chromium
+E2E_EXPECT_REDIS=1 pytest e2e
+```
+
+Змінні: `E2E_API_URL` (типово `http://127.0.0.1:8000/api`), `E2E_SHOP_URL`
+(типово `http://127.0.0.1:4175/urban-bites/restaurants/`), `E2E_EXPECT_REDIS=1` вмикає тест
+ліміту замовлень. Між прогонами з увімкненими лімітами чистьте Redis: `docker exec e2e-redis redis-cli flushall`.
+
+У CI цей набір запускає job «E2E» (`.github/workflows/ci.yml`).
