@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { useNavigate } from "react-router-dom";
 
 import { ApiError, api, setAdminToken } from "@/api/client";
@@ -321,7 +322,7 @@ export function AdminLoginPage() {
                       </div>
                     ) : session ? (
                       <>
-                        {/* QR код */}
+                        {/* QR-код генеруємо в браузері: посилання входу не йде на сторонній сервіс */}
                         {isMobile || isTelegramWebApp() ? (
                           <button
                             type="button"
@@ -329,22 +330,20 @@ export function AdminLoginPage() {
                             className="app-press mx-auto block h-40 w-40 rounded-2xl border-2 border-blue-500/50 bg-white p-2 shadow-lg transition-transform active:scale-95 hover:border-blue-400 cursor-pointer"
                             title="Натисніть для переходу в Telegram"
                           >
-                            <img
-                              src={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(
-                                webBotUrl,
-                              )}&size=160x160&margin=0`}
-                              alt="QR-код для входу"
-                              className="h-full w-full rounded-xl object-contain pointer-events-none select-none"
+                            <QRCodeSVG
+                              value={webBotUrl}
+                              size={144}
+                              title="QR-код для входу"
+                              className="h-full w-full rounded-xl pointer-events-none select-none"
                             />
                           </button>
                         ) : (
                           <div className="mx-auto flex h-40 w-40 items-center justify-center rounded-2xl border border-zinc-800 bg-white p-2 shadow-inner">
-                            <img
-                              src={`https://api.qrserver.com/v1/create-qr-code/?data=${encodeURIComponent(
-                                webBotUrl,
-                              )}&size=160x160&margin=0`}
-                              alt="QR-код для входу"
-                              className="h-full w-full rounded-xl object-contain pointer-events-none select-none"
+                            <QRCodeSVG
+                              value={webBotUrl}
+                              size={144}
+                              title="QR-код для входу"
+                              className="h-full w-full rounded-xl pointer-events-none select-none"
                             />
                           </div>
                         )}

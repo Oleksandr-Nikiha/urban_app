@@ -20,10 +20,43 @@ interface TelegramLoginWidgetProps {
   className?: string;
 }
 
-declare global {
-  interface Window {
-    [key: string]: unknown;
+// Режим data-onauth не використовуємо: віджет перетворює його рядок на функцію
+// через eval, а це блокує Content-Security-Policy без 'unsafe-eval'.
+// Натомість data-auth-url: після входу віджет переходить на цю адресу,
+// дописавши дані користувача. Адреса — поточна сторінка з маркером у фрагменті,
+// тож це перехід усередині сторінки (без перезавантаження), а дані входу
+// не йдуть на сервер, у його логи чи Referer.
+const AUTH_HASH_MARKER = "#tgauth";
+
+function buildAuthUrl(): string {
+  const { origin, pathname, search } = window.location;
+  return `${origin}${pathname}${search}${AUTH_HASH_MARKER}`;
+}
+
+/**
+ * Забирає дані входу, які віджет дописав у фрагмент адреси
+ * (`#tgauth?id=...&hash=...` або `#tgauth&id=...`, якщо в адресі вже є `?`),
+ * і одразу прибирає їх з адресного рядка та історії.
+ */
+export function consumeTelegramAuthHash(): TelegramUser | null {
+  const { hash, pathname, search } = window.location;
+  if (!hash.startsWith(AUTH_HASH_MARKER)) return null;
+  window.history.replaceState(window.history.state, "", `${pathname}${search}`);
+
+  const params = new URLSearchParams(hash.slice(AUTH_HASH_MARKER.length + 1));
+  const id = Number(params.get("id"));
+  const authDate = Number(params.get("auth_date"));
+  const signature = params.get("hash");
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(authDate) || !signature) {
+    return null;
   }
+
+  const user: TelegramUser = { id, auth_date: authDate, hash: signature };
+  for (const key of ["first_name", "last_name", "username", "photo_url"] as const) {
+    const value = params.get(key);
+    if (value !== null) user[key] = value;
+  }
+  return user;
 }
 
 export function TelegramLoginWidget({
@@ -45,16 +78,20 @@ export function TelegramLoginWidget({
   const radius = cornerRadius ?? defaultRadius;
 
   useEffect(() => {
+    const handleAuthHash = () => {
+      const user = consumeTelegramAuthHash();
+      if (user) onAuthRef.current(user);
+    };
+    handleAuthHash();
+    window.addEventListener("hashchange", handleAuthHash);
+    return () => window.removeEventListener("hashchange", handleAuthHash);
+  }, []);
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     container.innerHTML = "";
-
-    const callbackName = `tgWidgetAuthCabinet_${Math.random().toString(36).substring(2, 9)}`;
-
-    window[callbackName] = (user: TelegramUser) => {
-      onAuthRef.current(user);
-    };
 
     const script = document.createElement("script");
     script.src = "https://telegram.org/js/telegram-widget.js?22";
@@ -65,7 +102,7 @@ export function TelegramLoginWidget({
     script.setAttribute("data-radius", String(radius));
     script.setAttribute("data-request-access", requestAccess);
     script.setAttribute("data-userpic", showUserPic ? "true" : "false");
-    script.setAttribute("data-onauth", `${callbackName}(user)`);
+    script.setAttribute("data-auth-url", buildAuthUrl());
 
     container.appendChild(script);
 
@@ -100,7 +137,6 @@ export function TelegramLoginWidget({
       if (container) {
         container.innerHTML = "";
       }
-      delete window[callbackName];
     };
   }, [botName, buttonSize, radius, requestAccess, showUserPic]);
 

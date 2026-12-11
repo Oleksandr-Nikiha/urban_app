@@ -24,6 +24,15 @@
 		Content-Security-Policy "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org;"
 	}
 
+	# Content-Security-Policy для фронтендів поки в режимі «лише звіт»: браузер нічого
+	# не блокує, а порушення надсилає в API (POST /api/csp-report → лог api, WARNING «CSP …»).
+	# Коли звітів не лишиться, перейменувати заголовок на Content-Security-Policy і
+	# перенести frame-ancestors з рядка вище в цю політику.
+	header {
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://nominatim.openstreetmap.org; frame-src https://oauth.telegram.org; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; report-uri /api/csp-report; report-to csp"
+		Reporting-Endpoints `csp="/api/csp-report"`
+	}
+
 	# Окремий хендлер для завантаження фотографій адміністратором (дозволяє файли до 16 МБ)
 	@upload path /api/admin/upload /api/admin/upload/*
 	handle @upload {
