@@ -56,6 +56,13 @@ if [ -z "$POSTGRES_PASSWORD" ] || [[ "$POSTGRES_PASSWORD" == *"change_me"* ]]; t
     exit 1
 fi
 
+# Пароль користувача urban у Redis: іде в URL, тож лише літери й цифри (openssl rand -hex 24)
+REDIS_PASSWORD=$(grep -E '^REDIS_PASSWORD=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
+if [ ${#REDIS_PASSWORD} -lt 16 ] || [[ "$REDIS_PASSWORD" == *"replace-with"* ]] || [[ ! "$REDIS_PASSWORD" =~ ^[A-Za-z0-9]+$ ]]; then
+    echo "❌ Помилка: REDIS_PASSWORD не налаштовано (≥ 16 символів, лише літери й цифри): openssl rand -hex 24"
+    exit 1
+fi
+
 APP_DOMAIN=$(grep -E '^APP_DOMAIN=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
 if [ -z "$APP_DOMAIN" ]; then
     echo "⚠️ Увага: APP_DOMAIN порожній. Caddy слухатиме лише HTTP :80 без автоматичного SSL."

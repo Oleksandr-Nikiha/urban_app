@@ -41,8 +41,48 @@ services:
     restart: unless-stopped
     volumes:
       - redis_data:/data
+    # Redis доступний лише через мережу redis_net (її бачить тільки api), порт на
+    # хост не публікується. Користувач default вимкнено; застосунок ходить під
+    # urban з паролем і лише тими командами, які справді використовує (кеш
+    # каталогу, ліміти запитів і замовлень, PIN POS; info — для діагностики). maxmemory безпечний: усі
+    # ключі мають TTL, тож volatile-lru їх витісняє, а не відмовляє в запису.
+    command:
+      - redis-server
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --user
+      - default
+      - "off"
+      - --user
+      - urban
+      - "on"
+      - ">${REDIS_PASSWORD:?Задайте REDIS_PASSWORD у .env}"
+      - "~*"
+      - "-@all"
+      - "+get"
+      - "+set"
+      - "+del"
+      - "+incr"
+      - "+incrby"   # redis-py реалізує incr()/decr() через INCRBY/DECRBY
+      - "+decr"
+      - "+decrby"
+      - "+expire"
+      - "+ttl"
+      - "+scan"
+      - "+ping"
+      - "+info"
+      - "+select"
+      - "+client|setinfo"
+      - "+client|setname"
+    environment:
+      # redis-cli (healthcheck, docker exec) бере пароль звідси; користувач — --user urban
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    networks:
+      - redis_net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli --user urban --no-auth-warning ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -87,7 +127,7 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-urban_user}:${POSTGRES_PASSWORD:-urban_secure_password}@postgres:5432/${POSTGRES_DB:-urban_app_db}}
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://urban:${REDIS_PASSWORD:?Задайте REDIS_PASSWORD у .env}@redis:6379/0
       API_DEBUG: ${API_DEBUG:-false}
     depends_on:
       postgres:
@@ -96,6 +136,9 @@ services:
         condition: service_healthy
       migrator:
         condition: service_completed_successfully
+    networks:
+      - default
+      - redis_net
     volumes:
       - uploads_data:/app/uploads
     expose:
@@ -303,6 +346,11 @@ services:
         limits:
           cpus: "0.5"
           memory: 256M
+
+networks:
+  # Лише api та Redis (див. коментар біля сервісу redis)
+  redis_net:
+    internal: true
 
 volumes:
   postgres_data:
