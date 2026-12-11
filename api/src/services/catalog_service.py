@@ -3,6 +3,7 @@ from fastapi import HTTPException
 
 from src.schemas.catalog import (
     CategoryOut,
+    OptionGroupOut,
     ProductDetailOut,
     ProductListItemOut,
     ProductVariantOut,
@@ -205,7 +206,7 @@ class CatalogService:
         result = ProductDetailOut(
             **dict(product_row),
             variants=[ProductVariantOut(**dict(v)) for v in variant_rows],
-            option_groups=list(groups_dict.values()),
+            option_groups=[OptionGroupOut(**group) for group in groups_dict.values()],
         )
 
         if not bypass_cache:

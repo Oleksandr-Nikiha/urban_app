@@ -31,6 +31,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# Підписи способу оплати в повідомленні менеджерам (схема PosOrderCreateIn: cash / card / pending)
+POS_PAYMENT_LABELS = {
+    "cash": "Готівка",
+    "card": "Картка (термінал)",
+    "pending": "Очікує оплати",
+}
+
 
 @router.post("/orders", status_code=status.HTTP_201_CREATED)
 async def create_pos_order(
@@ -276,12 +283,7 @@ async def create_pos_order(
     # Сповіщення в Telegram менеджерам
     summary_items = ", ".join(f"{it['product_name']} ×{it['qty']}" for it in order_items_data)
     type_str = f"В закладі (Стіл #{payload.table_number})" if payload.fulfillment_type == "dine_in" else "Takeaway (З собою)"
-    if payload.payment_method == "cash":
-        pay_str = "Готівка"
-    elif payload.payment_method == "card":
-        pay_str = "Картка (термінал)"
-    else:
-        pay_str = f"Змішана (Готівка: {payload.cash_amount or 0:.2f} ₴, Картка: {payload.card_amount or 0:.2f} ₴)"
+    pay_str = POS_PAYMENT_LABELS[payload.payment_method]
 
     tg_text = (
         f"⚡ <b>Нове POS-замовлення #{order_id}</b>\n\n"
@@ -923,9 +925,7 @@ async def cancel_pos_order(
             # Повертаємо бонуси якщо були списані
             if order["bonus_spent"] and order["bonus_spent"] > 0:
                 try:
-                    await BonusService.refund_order_bonuses(
-                        conn, order_id, int(order["bonus_spent"])
-                    )
+                    await BonusService.refund_order_bonuses_if_cancelled(conn, order_id)
                 except Exception as exc:
                     logger.warning(
                         "Помилка повернення бонусів при скасуванні замовлення #%s: %s",

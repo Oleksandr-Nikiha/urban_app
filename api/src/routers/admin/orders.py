@@ -1,5 +1,6 @@
 import html
 import logging
+from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -322,7 +323,7 @@ async def update_admin_order(
 
         # 1. Оновлення полів замовлення
         order_updates = []
-        order_params = [order_id]
+        order_params: list[Any] = [order_id]
 
         if data.scheduled_time is not None:
             clean_time = data.scheduled_time.strip() or None

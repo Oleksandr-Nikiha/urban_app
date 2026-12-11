@@ -41,7 +41,7 @@ def _user_to_out(
         d["last_name"] = parts[1] if len(parts) > 1 else None
     user_num = d.get("telegram_id") or d.get("id") or 0
     d["client_code"] = f"UB-{user_num}"
-    d["bonus_balance"] = int(d.get("bonus_balance") if d.get("bonus_balance") is not None else 50)
+    d["bonus_balance"] = int(d.get("bonus_balance") or 0)
     if "is_phone_verified" not in d or d["is_phone_verified"] is None:
         d["is_phone_verified"] = False
     if d.get("delivery_address") and not d.get("street"):

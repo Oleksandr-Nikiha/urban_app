@@ -365,7 +365,7 @@ class CartService:
                         )
 
             sorted_opts = sorted(payload.options, key=lambda x: (x.group_id, x.variant_id))
-            options_key = build_options_key(payload.options, item_qty=payload.qty)
+            options_key = build_options_key(payload.options, item_qty=target_qty)
             cart_id = item["cart_id"]
 
             other_item = await conn.fetchrow(

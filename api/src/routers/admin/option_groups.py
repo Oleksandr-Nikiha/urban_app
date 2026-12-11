@@ -1,3 +1,5 @@
+from typing import Any
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -77,7 +79,7 @@ async def update_option_group(
             raise HTTPException(status_code=404, detail="Групу додатків не знайдено")
 
         updates = []
-        params = [group_id]
+        params: list[Any] = [group_id]
         if data.name is not None:
             params.append(data.name)
             updates.append(f"name = ${len(params)}")
@@ -222,7 +224,7 @@ async def update_option_group_item(
             raise HTTPException(status_code=404, detail="Позицію в групі не знайдено")
 
         updates = []
-        params = [group_id, variant_id]
+        params: list[Any] = [group_id, variant_id]
         if data.price_delta is not None:
             params.append(data.price_delta)
             updates.append(f"price_delta = ${len(params)}")

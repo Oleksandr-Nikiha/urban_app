@@ -1,3 +1,5 @@
+from typing import Any
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -65,7 +67,7 @@ async def update_location_delivery(
         )
 
     updates = []
-    values = []
+    values: list[Any] = []
     idx = 1
 
     if payload.is_delivery_enabled is not None:

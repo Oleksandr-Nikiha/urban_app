@@ -1,3 +1,5 @@
+from typing import Any
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -109,7 +111,7 @@ async def update_manager(
             raise HTTPException(status_code=400, detail="Не можна деактивувати власний акаунт")
 
         updates = []
-        params = [manager_id]
+        params: list[Any] = [manager_id]
 
         if data.role is not None:
             params.append(data.role)
