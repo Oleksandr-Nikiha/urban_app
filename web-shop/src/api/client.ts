@@ -7,7 +7,7 @@ import type {
   ProductDetail,
   ProductListItem,
 } from "../types/catalog.ts";
-import type { OrderOut, WebOrderCreatePayload } from "../types/order.ts";
+import type { CaptchaConfig, OrderOut, WebOrderCreatePayload } from "../types/order.ts";
 import { brand } from "../brand/index.ts";
 
 export const LOCATION_ID = brand.locationId;
@@ -66,6 +66,22 @@ export function getOrderTrackingToken(orderId: number): string | null {
   } catch {
     return null;
   }
+}
+
+let captchaConfigPromise: Promise<CaptchaConfig | null> | null = null;
+
+/** Налаштування капчі чекауту (кешується на сесію сторінки); null — вимкнена або недоступна. */
+export function fetchCaptchaConfig(): Promise<CaptchaConfig | null> {
+  if (!captchaConfigPromise) {
+    captchaConfigPromise = fetch(`${API_BASE}/orders/web/captcha`)
+      .then((res) => (res.ok ? (res.json() as Promise<CaptchaConfig>) : null))
+      .then((cfg) => (cfg && cfg.site_key ? cfg : null))
+      .catch(() => {
+        captchaConfigPromise = null;
+        return null;
+      });
+  }
+  return captchaConfigPromise;
 }
 
 export async function submitWebOrder(payload: WebOrderCreatePayload): Promise<OrderOut> {
