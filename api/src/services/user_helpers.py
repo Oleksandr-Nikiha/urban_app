@@ -73,7 +73,8 @@ async def _sync_user_bonuses(conn: asyncpg.Connection, user_row: asyncpg.Record 
     u = _record_to_dict(user_row)
     current_bonus = u.get("bonus_balance")
     if current_bonus is None:
-        current_bonus = 50
+        # Вітальні бонуси нараховує бот після підтвердження номера (аудит №5)
+        current_bonus = 0
         if u.get("id"):
             await conn.execute(
                 "UPDATE users SET bonus_balance = $1 WHERE id = $2",

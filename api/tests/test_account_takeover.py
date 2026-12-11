@@ -1,11 +1,11 @@
-"""Регресії: захоплення акаунта через вхід за телефоном та зміна номера."""
+"""Регресії: захоплення акаунта через зміну номера телефону."""
 
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
 
-from src.schemas.auth import PhoneLoginIn, WebProfileUpdateIn
+from src.schemas.auth import WebProfileUpdateIn
 from src.schemas.user import UserUpdateIn, is_phone_change
 from src.services.user_service import UserService
 from src.services.web_auth_service import WebAuthService
@@ -25,28 +25,6 @@ def _account(**extra):
         "is_phone_verified": False,
     }
     return row | extra
-
-
-@pytest.mark.parametrize("password", [None, "new-password"])
-async def test_account_without_password_cannot_be_opened(password):
-    conn = AsyncMock()
-    conn.fetchrow.return_value = _account()
-    with pytest.raises(HTTPException) as exc:
-        await WebAuthService.auth_phone_login(
-            conn, PhoneLoginIn(phone=PHONE, password=password), "token"
-        )
-    assert exc.value.status_code == 401
-    conn.execute.assert_not_called()
-
-
-async def test_phone_login_ignores_client_telegram_id():
-    conn = AsyncMock()
-    conn.fetchrow.side_effect = [None, _account(telegram_id=None)]
-    await WebAuthService.auth_phone_login(
-        conn, PhoneLoginIn(phone=PHONE, password="secret-pass", telegram_id=999), "token"
-    )
-    for call in conn.fetchrow.call_args_list:
-        assert 999 not in call.args
 
 
 @pytest.mark.parametrize("verified", [False, True])

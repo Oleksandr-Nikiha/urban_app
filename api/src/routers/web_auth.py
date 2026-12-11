@@ -8,7 +8,6 @@ from src.config import get_settings
 from src.db.connection import get_pool
 from src.middleware.rate_limiter import rate_limiter
 from src.schemas.auth import (
-    PhoneLoginIn,
     TelegramWidgetAuthIn,
     WebProfileUpdateIn,
 )
@@ -22,7 +21,6 @@ router = APIRouter(prefix="/api/auth", tags=["WebAuth"], dependencies=[Depends(r
 
 __all__ = [
     "TelegramWidgetAuthIn",
-    "PhoneLoginIn",
     "WebProfileUpdateIn",
     "WebAuthService",
     "router",
@@ -37,28 +35,11 @@ async def auth_telegram_widget(
 ):
     """
     Авторизація клієнта через офіційний Telegram Login Widget на публічному веб-сайті.
-    Знаходить або створює обліковий запис у таблиці users та проставляє верифікацію.
+    Знаходить або створює обліковий запис у таблиці users. Номер телефону вважається
+    підтвердженим лише після того, як клієнт поділиться контактом у боті.
     """
     async with pool.acquire() as conn:
         return await WebAuthService.auth_telegram_widget(
-            conn=conn,
-            payload=payload,
-            bot_token=settings.bot_token,
-        )
-
-
-@router.post("/phone-login", response_model=UserOut)
-async def auth_phone_login(
-    payload: PhoneLoginIn,
-    pool: asyncpg.Pool = Depends(get_pool),
-    settings=Depends(get_settings),
-):
-    """
-    Прямий вхід та синхронізація за номером телефону (для публічних сайтів).
-    Знаходить існуючого клієнта або створює новий обліковий запис із 50 бонусами URBAN CLUB.
-    """
-    async with pool.acquire() as conn:
-        return await WebAuthService.auth_phone_login(
             conn=conn,
             payload=payload,
             bot_token=settings.bot_token,

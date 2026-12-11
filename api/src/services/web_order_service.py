@@ -244,9 +244,9 @@ async def create_web_order(
                 """
                 INSERT INTO users (
                     telegram_id, full_name, first_name, last_name, phone,
-                    delivery_address, is_phone_verified, password_hash
+                    delivery_address, is_phone_verified, bonus_balance
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, false, $7)
+                VALUES ($1, $2, $3, $4, $5, $6, false, 0)
                 """,
                 trusted_tg,
                 clean_name,
@@ -254,7 +254,6 @@ async def create_web_order(
                 last_name,
                 clean_phone,
                 payload.delivery_address,
-                None,
             )
 
         actual_bonus_spent = 0

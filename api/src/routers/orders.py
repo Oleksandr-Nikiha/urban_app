@@ -126,7 +126,10 @@ async def get_web_orders_history(
 
     clean_phone = phone.strip() if phone else None
     if not is_staff:
-        user_phone = current_user.get("phone") or None
+        # Замовлення за номером телефону показуємо лише тому, хто підтвердив номер
+        # через бота: інакше будь-хто, вписавши чужий номер у профіль, бачив би
+        # чужі замовлення (аудит №5). Без підтвердження — лише за telegram_id.
+        user_phone = (current_user.get("phone") or None) if current_user.get("is_phone_verified") else None
         user_tg = current_user.get("telegram_id")
         own_tg = bool(user_tg and telegram_id == user_tg)
         forbidden = HTTPException(
@@ -135,8 +138,9 @@ async def get_web_orders_history(
         )
         if telegram_id and not own_tg:
             raise forbidden
+        own_phone = current_user.get("phone") or None
         if clean_phone and not own_tg and (
-            not user_phone or is_phone_change(user_phone, clean_phone)
+            not own_phone or is_phone_change(own_phone, clean_phone)
         ):
             raise forbidden
         # Шукаємо лише за власними даними, а не за параметрами запиту
@@ -188,9 +192,14 @@ async def get_web_order_by_id(
                 current_user.get("role") in ("admin", "manager", "cashier", "waiter")
                 or "manager_id" in current_user
             )
+            # Власник — за telegram_id або за номером, який підтверджено через бота (аудит №5)
             is_owner = (
                 (current_user.get("telegram_id") and current_user.get("telegram_id") == order.telegram_id)
-                or (current_user.get("phone") and current_user.get("phone") == order.contact_phone)
+                or (
+                    current_user.get("is_phone_verified")
+                    and current_user.get("phone")
+                    and current_user.get("phone") == order.contact_phone
+                )
             )
             is_owner_or_staff = is_staff or is_owner
 
