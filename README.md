@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 321 автотест (100% green).
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 337 автотестів (100% green).
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -275,7 +275,8 @@ docker compose -f docker-compose.dev.yml restart frontend
 `BRAND_VENUES` | ні | Заклади через кому для привітання в боті
 `COMPOSE_PROFILES` | ні | Які сайти піднімати: `pizza`, `croissants`, `group` (без змінної жоден сайт закладу не стартує)
 `MANAGER_CHAT_ID` | ні | ID чату/групи менеджерів у Telegram: туди надходять картки нових замовлень (із кнопками модерації), текст і кнопки оновлюються при зміні статусу. Бот має бути доданий у групу з правом писати
-`REDIS_URL` | ні | URL підключення до Redis (типово `redis://redis:6379/0`)
+`REDIS_PASSWORD` | так | Пароль користувача `urban` у Redis (ACL у `docker-compose*.yml`); без нього compose не стартує. Згенеруйте `openssl rand -hex 24`
+`REDIS_URL` | ні | URL підключення до Redis поза Docker; у compose api отримує `redis://urban:<REDIS_PASSWORD>@redis:6379/0`
 `CATALOG_CACHE_ENABLED` | ні | Увімкнення кешування каталогу в Redis (типово `true`)
 `CATALOG_CACHE_TTL` | ні | Час життя кешу публічного каталогу в секундах (типово `1800` = 30 хв)
 `RATE_LIMIT_ENABLED` | ні | Захист публічних ендпоінтів від спаму через Redis (типово `true`)
@@ -458,7 +459,7 @@ curl -s -X POST localhost:8010/api/cart/items \
 ruff check api bot                                    # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
 python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 321 автотесту (pytest.ini)
+pytest                                                # запуск 337 автотестів (pytest.ini)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile # синтаксис caddy
@@ -581,6 +582,16 @@ PR вітаються — див. [CONTRIBUTING.md](CONTRIBUTING.md).
 `SECRET_KEY`, яким підписуються сесії, і креденшели БД. Файл занесений у `.gitignore` та `.dockerignore`.
 Якщо токен бота витік — відкличте його через `/revoke` у BotFather. Якщо витік `SECRET_KEY` —
 згенеруйте новий: усі сесії завершаться, і всім доведеться увійти заново.
+
+**Redis.** Порт на хост не публікується, а сам Redis стоїть у внутрішній мережі `redis_net`, яку
+бачить лише `api` (бот і Vite-контейнери доступу не мають). Користувач `default` вимкнено;
+застосунок ходить під `urban` з паролем `REDIS_PASSWORD` і тільки з тими командами, які
+використовує (`get`, `set`, `del`, `scan`, `incr`/`incrby`, `decr`/`decrby`, `expire`, `ttl`,
+`ping`, `info`): `FLUSHALL`, `CONFIG`, `KEYS`, `SHUTDOWN` заборонені. Для налагодження:
+`docker exec -it urban_app-redis-1 redis-cli --user urban` (пароль уже в оточенні контейнера).
+Нова команда в коді вимагає рядка в ACL обох compose-файлів — це перевіряє `test_redis_compose_acl.py`.
+Якщо Redis недоступний або пароль хибний, застосунок не падає, але кеш і ліміти запитів та
+замовлень тихо вимикаються: після змін перевіряйте, що в Redis з'являються ключі `rl:*`.
 
 ## Ліцензія
 

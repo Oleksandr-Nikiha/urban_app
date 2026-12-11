@@ -8,10 +8,48 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:6379:6379"
+    # Redis доступний лише через мережу redis_net (її бачить тільки api), порт на
+    # хост не публікується. Користувач default вимкнено; застосунок ходить під
+    # urban з паролем і лише тими командами, які справді використовує (кеш
+    # каталогу, ліміти запитів і замовлень, PIN POS; info — для діагностики). maxmemory безпечний: усі
+    # ключі мають TTL, тож volatile-lru їх витісняє, а не відмовляє в запису.
+    command:
+      - redis-server
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --user
+      - default
+      - "off"
+      - --user
+      - urban
+      - "on"
+      - ">${REDIS_PASSWORD:?Задайте REDIS_PASSWORD у .env}"
+      - "~*"
+      - "-@all"
+      - "+get"
+      - "+set"
+      - "+del"
+      - "+incr"
+      - "+incrby"   # redis-py реалізує incr()/decr() через INCRBY/DECRBY
+      - "+decr"
+      - "+decrby"
+      - "+expire"
+      - "+ttl"
+      - "+scan"
+      - "+ping"
+      - "+info"
+      - "+select"
+      - "+client|setinfo"
+      - "+client|setname"
+    environment:
+      # redis-cli (healthcheck, docker exec) бере пароль звідси; користувач — --user urban
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    networks:
+      - redis_net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli --user urban --no-auth-warning ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -33,7 +71,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://urban:${REDIS_PASSWORD:?Задайте REDIS_PASSWORD у .env}@redis:6379/0
       # Контейнер працює від root, а ./api/src змонтовано з хоста — без цього
       # він засіває робочу копію root-овими __pycache__, які потім не стерти.
       PYTHONDONTWRITEBYTECODE: "1"
@@ -41,6 +79,9 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    networks:
+      - default
+      - redis_net
     ports:
       - "127.0.0.1:8010:8000"   # 8000 на хості зайнятий portainer
     volumes:
@@ -247,3 +288,9 @@ services:
         limits:
           cpus: "1.0"
           memory: 1G
+
+networks:
+  # Лише api та Redis. internal: Redis не має виходу назовні, а бот і Vite-контейнери
+  # (npm-залежності) до нього не дістануться.
+  redis_net:
+    internal: true

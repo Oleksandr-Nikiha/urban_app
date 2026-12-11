@@ -1,4 +1,5 @@
 import logging
+from urllib.parse import urlsplit
 
 import redis.asyncio as aioredis
 
@@ -7,6 +8,17 @@ from src.config import get_settings
 logger = logging.getLogger(__name__)
 
 _redis: aioredis.Redis | None = None
+
+
+def safe_redis_url(url: str) -> str:
+    """URL Redis без логіна й пароля — лише його можна писати в журнал."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or "?"
+        netloc = f"{host}:{parts.port}" if parts.port else host
+        return f"{parts.scheme}://{netloc}{parts.path}"
+    except ValueError:
+        return "redis://?"
 
 
 async def connect_redis() -> aioredis.Redis | None:
@@ -29,13 +41,13 @@ async def connect_redis() -> aioredis.Redis | None:
         # Перевірка з'єднання
         await client.ping()
         _redis = client
-        logger.info("Успішно підключено до Redis: %s", settings.redis_url)
+        logger.info("Успішно підключено до Redis: %s", safe_redis_url(settings.redis_url))
         return _redis
     except Exception as exc:
         logger.warning(
             "Не вдалося підключитися до Redis (%s): %s. "
             "Кешування та Rate Limiting працюватимуть у режимі прямого пропуску (fallback).",
-            settings.redis_url,
+            safe_redis_url(settings.redis_url),
             exc,
         )
         _redis = None
