@@ -56,7 +56,7 @@
 
 - **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS v4, Web Audio API
 - **Мережа:** REST API до FastAPI (`/urban-bites/api/pos/`)
-- **Docker:** порт `5177` (проксується Caddy на `https://nikiga-ax.duckdns.org/urban-bites/pos/` та `http://pos.lan`)
+- **Docker:** dev-сервер на `127.0.0.1:5177` (лише для розробки). Публічно `https://nikiga-ax.duckdns.org/urban-bites/pos/` віддається статикою: `./scripts/deploy_frontend.sh pos`
 
 ---
 
