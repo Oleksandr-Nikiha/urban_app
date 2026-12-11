@@ -5,6 +5,20 @@ from src.schemas.user import standardize_phone
 from src.services.bonus_service import BonusService
 
 
+def _waiter_row() -> dict:
+    return {
+        "id": 1,
+        "telegram_id": 123456789,
+        "role": "waiter",
+        "location_id": 1,
+        "is_active": True,
+        "staff_name": "Офіціант",
+        "location_name": "Pizza",
+        "full_name": "Тестовий Юзер",
+        "phone": "+380931112233",
+    }
+
+
 class TestPhoneStandardization:
     """Тестування стандартизації номера телефону до формату +380XXXXXXXXX."""
 
@@ -151,7 +165,7 @@ class TestPosCustomerRegisterEndpoint:
             "bonus_balance": 120,
             "telegram_id": 998877,
         }
-        mock_db_conn.fetchrow.return_value = existing
+        mock_db_conn.fetchrow.side_effect = [_waiter_row(), existing]
         mock_db_conn.fetchval.return_value = 4  # 4 замовлення
 
         resp = await async_client.post(
@@ -167,7 +181,8 @@ class TestPosCustomerRegisterEndpoint:
         assert data["customer"]["orders_count"] == 4
 
     @pytest.mark.asyncio
-    async def test_register_invalid_phone_returns_400(self, async_client):
+    async def test_register_invalid_phone_returns_400(self, async_client, mock_db_conn):
+        mock_db_conn.fetchrow.return_value = _waiter_row()
         resp = await async_client.post(
             "/api/pos/customer/register",
             json={"phone": "invalid-phone", "name": "Client"},

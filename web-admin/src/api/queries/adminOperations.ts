@@ -22,6 +22,7 @@ import type {
   LocationDeliveryUpdatePayload,
   Manager,
   ManagerCreatePayload,
+  ManagerPinResult,
   ManagerUpdatePayload,
 } from "@/api/types";
 import { keys } from "./keys";
@@ -64,6 +65,18 @@ export function useUpdateManager() {
   return useMutation({
     mutationFn: ({ managerId, payload }: { managerId: number; payload: ManagerUpdatePayload }) =>
       api.patch<Manager>(`/admin/managers/${managerId}`, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.adminManagers });
+    },
+  });
+}
+
+/** Видати співробітнику новий випадковий PIN для POS (показується один раз, старі сесії завершуються). */
+export function useIssueManagerPin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (managerId: number) =>
+      api.post<ManagerPinResult>(`/admin/managers/${managerId}/pin`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.adminManagers });
     },

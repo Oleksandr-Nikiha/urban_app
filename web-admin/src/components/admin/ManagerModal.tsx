@@ -1,7 +1,8 @@
 import { useState, useMemo } from "react";
 import { useAdminUsers, useAdminManagers, useCreateManager, useUpdateManager } from "@/api/queries";
-import type { AdminUser, Location, Manager } from "@/api/types";
+import type { AdminUser, Location, Manager, StaffRole } from "@/api/types";
 import { haptic, hapticNotify } from "@/telegram/sdk";
+import { STAFF_ROLE_ORDER, STAFF_ROLES } from "./staffRoles";
 
 export function ManagerModal({
   manager,
@@ -26,7 +27,7 @@ export function ManagerModal({
     manager ? "manual" : "client",
   );
   const [clientSearch, setClientSearch] = useState("");
-  const [role, setRole] = useState<"admin" | "manager">(manager?.role || "manager");
+  const [role, setRole] = useState<StaffRole>(manager?.role || "manager");
   const [locationId, setLocationId] = useState<string>(
     manager?.location_id ? String(manager.location_id) : "",
   );
@@ -40,6 +41,12 @@ export function ManagerModal({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const parsedLoc = locationId ? Number(locationId) : null;
+    const roleInfo = STAFF_ROLES[role];
+
+    if (roleInfo.needsLocation && parsedLoc === null) {
+      alert(`Для ролі «${roleInfo.badge}» потрібно вибрати заклад.`);
+      return;
+    }
 
     if (manager) {
       updateManager.mutate(
@@ -54,6 +61,9 @@ export function ManagerModal({
           onSuccess: () => {
             hapticNotify("success");
             onClose();
+          },
+          onError: (err) => {
+            alert(`Помилка: ${err.message}`);
           },
         },
       );
@@ -285,7 +295,10 @@ export function ManagerModal({
           {manager && (
             <div className="rounded-xl p-3 border border-[var(--app-border)] bg-[var(--app-surface-2)]">
               <p className="font-bold text-xs">👤 {manager.full_name}</p>
-              <p className="text-[11px] opacity-70 mt-0.5">📞 {manager.phone} • 🆔 {manager.telegram_id}</p>
+              <p className="text-[11px] opacity-70 mt-0.5">
+                {manager.phone && `📞 ${manager.phone} • `}
+                🆔 {manager.telegram_id ?? "без Telegram"}
+              </p>
             </div>
           )}
 
@@ -293,24 +306,39 @@ export function ManagerModal({
             <span className="opacity-60 font-medium">Роль співробітника</span>
             <select
               value={role}
-              onChange={(e) => setRole(e.target.value as "admin" | "manager")}
+              onChange={(e) => setRole(e.target.value as StaffRole)}
               className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm outline-none border border-[var(--app-border)]"
               style={inputStyle}
+              data-testid="staff-role-select"
             >
-              <option value="manager">Менеджер закладу</option>
-              <option value="admin">Головний адміністратор</option>
+              {STAFF_ROLE_ORDER.map((r) => (
+                <option key={r} value={r}>
+                  {STAFF_ROLES[r].icon} {STAFF_ROLES[r].label}
+                </option>
+              ))}
             </select>
+            <span className="mt-1 block text-[10px] opacity-60">{STAFF_ROLES[role].hint}</span>
+            {manager && role !== manager.role && (
+              <span className="mt-1 block text-[10px] font-semibold text-amber-500">
+                ⚠️ Після збереження усі сесії цього працівника (адмінка й POS) завершаться.
+              </span>
+            )}
           </label>
 
           <label className="block">
-            <span className="opacity-60 font-medium">Заклад (прив'язка)</span>
+            <span className="opacity-60 font-medium">
+              Заклад (прив'язка){STAFF_ROLES[role].needsLocation ? " *" : ""}
+            </span>
             <select
               value={locationId}
+              required={STAFF_ROLES[role].needsLocation}
               onChange={(e) => setLocationId(e.target.value)}
               className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm outline-none border border-[var(--app-border)]"
               style={inputStyle}
             >
-              <option value="">Без прив'язки (всі заклади)</option>
+              <option value="">
+                {STAFF_ROLES[role].needsLocation ? "— оберіть заклад —" : "Без прив'язки (всі заклади)"}
+              </option>
               {locations.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}

@@ -272,8 +272,12 @@ async def check_manager_permission(
         if manager["role"] == "admin":
             return True, None
 
+        # Офіціанти, касири й кур'єри працюють у POS чи на доставці, але не модерують замовлення
+        if manager["role"] != "manager":
+            return False, "⛔ Керувати замовленнями можуть лише адміністратори та менеджери"
+
         # Менеджер, закріплений за конкретним закладом
-        if manager["role"] == "manager" and manager["location_id"] is not None:
+        if manager["location_id"] is not None:
             loc_match = await conn.fetchval(
                 "SELECT 1 FROM order_groups WHERE order_id = $1 AND location_id = $2 LIMIT 1",
                 order_id,

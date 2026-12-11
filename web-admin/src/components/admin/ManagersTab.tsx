@@ -4,11 +4,14 @@ import {
   useAdminManagers,
   useUpdateManager,
   useDeleteManager,
+  useIssueManagerPin,
   useRevokeManagerSessions,
 } from "@/api/queries";
 import type { Location, Manager } from "@/api/types";
 import { ErrorBox, Spinner } from "@/components/ui";
 import { ManagerModal } from "./ManagerModal";
+import { ManagerPinModal } from "./ManagerPinModal";
+import { STAFF_ROLES } from "./staffRoles";
 import { haptic, hapticNotify } from "@/telegram/sdk";
 
 export function ManagersTab({ locations }: { locations: Location[] }) {
@@ -22,10 +25,13 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
   const { data: managers = [], isPending, error } = useAdminManagers();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingManager, setEditingManager] = useState<Manager | null>(null);
+  // Новий PIN живе лише тут, у стані вікна: у кеш запитів він не потрапляє
+  const [issuedPin, setIssuedPin] = useState<{ name: string; pin: string } | null>(null);
 
   const updateManager = useUpdateManager();
   const deleteManager = useDeleteManager();
   const revokeSessions = useRevokeManagerSessions();
+  const issuePin = useIssueManagerPin();
 
   if (isPending) return <Spinner />;
   if (error) return <ErrorBox message={error.message} />;
@@ -35,7 +41,7 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-base font-bold">Співробітники ({managers.length})</h2>
-          <p className="text-xs opacity-60">Управління доступом до адмінки та модерації</p>
+          <p className="text-xs opacity-60">Ролі, доступ до адмінки та PIN для POS</p>
         </div>
         <button
           onClick={() => {
@@ -53,6 +59,7 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
       <div className="space-y-2.5">
         {managers.map((m) => {
           const isSuper = m.role === "admin";
+          const info = STAFF_ROLES[m.role] ?? STAFF_ROLES.manager;
           return (
             <div
               key={m.id}
@@ -65,7 +72,7 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
               <div className="flex items-start justify-between">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-base">{isSuper ? "👑" : "👔"}</span>
+                    <span className="text-base">{info.icon}</span>
                     <span className="text-sm font-bold">{m.full_name}</span>
                     <span
                       className="rounded-full px-2 py-0.2 text-[10px] font-bold"
@@ -76,13 +83,19 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
                         color: isSuper ? "#d97706" : "var(--tg-theme-button-color)",
                       }}
                     >
-                      {isSuper ? "Адміністратор" : "Менеджер"}
+                      {info.badge}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs opacity-70">📞 {m.phone}</p>
+                  {m.phone && <p className="mt-1 text-xs opacity-70">📞 {m.phone}</p>}
                   <p className="text-[11px] opacity-50">
-                    ID: {m.telegram_id} {m.location_name && `• 📍 ${m.location_name}`}
+                    {m.telegram_id != null ? `ID: ${m.telegram_id}` : "Без Telegram (вхід лише за PIN)"}
+                    {m.location_name && ` • 📍 ${m.location_name}`}
                   </p>
+                  {info.hasPos && (
+                    <p className="text-[11px] opacity-60" data-testid={`pin-status-${m.id}`}>
+                      {m.has_pin ? "🔑 PIN для POS задано" : "🔑 PIN для POS не задано"}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-col items-end gap-2">
@@ -117,6 +130,29 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
                     >
                       ✏️
                     </button>
+                    {info.hasPos && (
+                      <button
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Видати новий PIN для ${m.full_name}? Старий PIN перестане працювати, а сесії на касі завершаться.`,
+                            )
+                          ) {
+                            hapticNotify("warning");
+                            issuePin.mutate(m.id, {
+                              onSuccess: (res) => setIssuedPin({ name: m.full_name, pin: res.pin }),
+                              onError: (e) => window.alert(e.message),
+                            });
+                          }
+                        }}
+                        disabled={issuePin.isPending}
+                        className="opacity-60 hover:opacity-100 text-xs disabled:opacity-30"
+                        title="Видати новий PIN для POS"
+                        aria-label={`Видати новий PIN для ${m.full_name}`}
+                      >
+                        🔑
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         if (
@@ -157,6 +193,17 @@ export function ManagersTab({ locations }: { locations: Location[] }) {
           );
         })}
       </div>
+
+      {issuedPin && (
+        <ManagerPinModal
+          staffName={issuedPin.name}
+          pin={issuedPin.pin}
+          onClose={() => {
+            setIssuedPin(null);
+            issuePin.reset();
+          }}
+        />
+      )}
 
       {modalOpen && (
         <ManagerModal

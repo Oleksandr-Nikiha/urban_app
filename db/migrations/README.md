@@ -17,6 +17,7 @@
 | `0030_admin_auth_sessions_requester.sql` | IP та User-Agent пристрою, що запросив вхід в адмінку (картка підтвердження в боті) |
 | `0031_token_version.sql` | `managers.token_version` і `users.token_version` — відкликання сесій («вийти на всіх пристроях») |
 | `0032_welcome_bonus_after_phone_verification.sql` | `users.bonus_balance` типово 0, унікальний індекс «одні вітальні бонуси на клієнта», знято позначку підтвердження з порожніх номерів |
+| `0033_manager_role_courier.sql` | роль `courier` (кур'єр) у `managers.role`: призначається в штаті, доступу до адмінки та POS не дає |
 
 Імена файлів збережені навмисно: база, де `0001`, `0002`, `0004`, `0006` уже записані
 в `schema_migrations`, нічого не повторює. Старі записи `0003`, `0005`, `0007`–`0029`

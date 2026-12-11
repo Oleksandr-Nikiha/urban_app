@@ -226,7 +226,7 @@ class TestLogoutEverywhere:
     async def test_deactivation_bumps_version(self, async_client, mock_db_conn):
         app.dependency_overrides[get_current_admin] = lambda: {"id": 1, "telegram_id": 1}
         mock_db_conn.fetchrow.side_effect = [
-            {"id": 8, "telegram_id": 800, "role": "manager"},
+            {"id": 8, "telegram_id": 800, "role": "manager", "location_id": 1},
             {
                 "id": 8,
                 "telegram_id": 800,
@@ -323,7 +323,7 @@ class TestPinOnlyStaffUpdate:
         """Працівник каси без Telegram: оновлення не падає з 500 після UPDATE."""
         app.dependency_overrides[get_current_admin] = lambda: {"id": 1, "telegram_id": 1}
         mock_db_conn.fetchrow.side_effect = [
-            {"id": 3, "telegram_id": None, "role": "waiter"},
+            {"id": 3, "telegram_id": None, "role": "waiter", "location_id": 1},
             {
                 "id": 3,
                 "telegram_id": None,

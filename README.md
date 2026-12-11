@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 375 автотестів (100% green) та наскрізні e2e-тести в браузері.
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 431 автотест (100% green) та наскрізні e2e-тести в браузері.
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -66,7 +66,8 @@
   - Автоматичне сповіщення клієнта у боті про зміну статусу та оновлення часу
   - Повідомлення в групі менеджерів лишається актуальним: після зміни статусу чи редагування замовлення з адмін-панелі або POS API оновлює його текст (склад, сума, час, статус) і кнопки (`orders.manager_chat_id` / `manager_message_id`)
   - Клієнт автоматично отримує повідомлення, коли менеджер змінив склад, час чи адресу замовлення (кнопка «надіслати клієнту» в адмінці лишається для повторної відправки)
-  - RBAC-контроль доступу менеджера безпосередньо через таблицю `managers` у БД
+  - RBAC-контроль доступу менеджера безпосередньо через таблицю `managers` у БД. Ролі: адміністратор, менеджер, офіціант, касир, кур'єр; змінює їх головний адмін у вкладці «Штат і ролі» (зміна ролі завершує сесії працівника, власну роль змінити не можна, офіціанту й касиру обов'язковий заклад)
+  - PIN для POS видає адмінка кнопкою «🔑»: сервер генерує випадковий PIN, показує його один раз і зберігає лише хеш. Кур'єр у штаті є позначкою без доступу до адмінки та каси
 - **Автономна веб-панель адміністратора (`web-admin`, порт `5178`):**
   - Окремий сервіс React 19 + Tailwind v4 + Vite (`web-admin/`), оптимізований для персоналу та відокремлений від клієнтського Mini App
   - Авторизація персоналу через Telegram Login Widget та одноразові коди доступу
@@ -396,7 +397,8 @@ POST | `/api/admin/auth/session`, `/telegram-widget`, `/telegram-webapp` | — |
 GET | `/api/admin/auth/session/{id}` | — | статус сесії входу
 POST | `/api/csp-report` | — | приймач звітів CSP від браузера: пише порушення в лог, завжди `204`, власний ліміт запитів на IP
 GET | `/api/admin/me` | ✓ | профіль та роль співробітника
-GET/POST/PATCH/DELETE | `/api/admin/managers` | ✓ | керування персоналом та прив'язкою до закладів
+GET/POST/PATCH/DELETE | `/api/admin/managers` | ✓ | керування персоналом: ролі (admin, manager, waiter, cashier, courier), прив'язка до закладів
+POST | `/api/admin/managers/{id}/pin` | ✓ | новий випадковий PIN для POS (показується один раз, завершує сесії працівника; лише admin)
 GET/POST/PATCH/DELETE | `/api/admin/categories` | ✓ | категорії та підкатегорії
 GET/POST/PATCH/DELETE | `/api/admin/products` (+ `bulk/availability`, `bulk/option-groups`, `toggle-availability`) | ✓ | страви, масові дії, стоп-лист
 POST/PATCH/DELETE | `/api/admin/products/{id}/variants`, `/api/admin/variants/{id}` | ✓ | розміри та варіанти цін
@@ -477,7 +479,7 @@ ruff check api bot e2e                                # лінт (конфіг �
 python -m compileall -q api/src bot/src
 mypy                                                  # типи Python в api/src (конфіг — mypy.ini)
 python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 375 автотестів (pytest.ini)
+pytest                                                # запуск 431 автотест (pytest.ini)
 pytest e2e                                            # наскрізні тести (потрібен стенд, див. e2e/README.md)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \

@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends
 
-from src.auth.deps import get_current_panel_staff, get_current_user
+from src.auth.deps import PANEL_ROLES, get_current_panel_staff, get_current_user
 from src.db.connection import get_pool
 from src.schemas.admin import AdminMeOut
 
@@ -14,7 +14,8 @@ async def get_admin_me(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """
-    Перевіряє, чи є користувач співробітником (адмін або менеджер).
+    Перевіряє, чи є користувач співробітником адмін-панелі (адмін або менеджер).
+    Офіціанти, касири й кур'єри панелі не мають, тож для них відповідь «не персонал».
     Не кидає 403, щоб профіль клієнта міг тихо дізнатися, чи показувати кнопку адмінки.
     """
     async with pool.acquire() as conn:
@@ -23,9 +24,10 @@ async def get_admin_me(
             SELECT m.role, m.location_id, l.name AS location_name
             FROM managers m
             LEFT JOIN locations l ON l.id = m.location_id
-            WHERE m.telegram_id = $1 AND m.is_active = true
+            WHERE m.telegram_id = $1 AND m.is_active = true AND m.role = ANY($2::text[])
             """,
             user["telegram_id"],
+            list(PANEL_ROLES),
         )
 
     if not staff_row:
