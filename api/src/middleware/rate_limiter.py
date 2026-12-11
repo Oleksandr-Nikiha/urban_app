@@ -9,6 +9,39 @@ from src.db.redis import get_redis
 logger = logging.getLogger(__name__)
 
 
+def client_ip(request: Request) -> str:
+    """IP клієнта з урахуванням проксі (caddy)."""
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        # Останній IP у списку додається найнадійнішим проксі (caddy)
+        return forwarded.split(",")[-1].strip()
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+async def within_quota(request: Request, bucket: str, limit: int, window_seconds: int) -> bool:
+    """
+    Окремий лічильник запитів на IP для ендпоінтів зі своїм лімітом
+    (наприклад, звіти CSP), щоб вони не з'їдали загальну квоту користувача.
+    Повертає False, коли ліміт вичерпано. Без Redis або при його збої — True.
+    """
+    if not get_settings().rate_limit_enabled:
+        return True
+    client = get_redis()
+    if client is None:
+        return True
+    key = f"rl:{bucket}:{client_ip(request)}"
+    try:
+        count = await client.incr(key)
+        if count == 1:
+            await client.expire(key, window_seconds)
+        return count <= limit
+    except Exception as exc:
+        logger.warning("Помилка Redis при перевірці квоти (%s): %s", key, exc)
+        return True
+
+
 async def rate_limiter(request: Request) -> None:
     """
     FastAPI Dependency для перевірки частоти запитів (Rate Limiting).
@@ -23,17 +56,7 @@ async def rate_limiter(request: Request) -> None:
     if client is None:
         return
 
-    # Отримання IP клієнта з урахуванням проксі (caddy)
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        # Останній IP у списку додається найнадійнішим проксі (caddy)
-        client_ip = forwarded.split(",")[-1].strip()
-    elif request.client and request.client.host:
-        client_ip = request.client.host
-    else:
-        client_ip = "unknown"
-
-    key = f"rl:{client_ip}"
+    key = f"rl:{client_ip(request)}"
 
     try:
         current_count = await client.incr(key)

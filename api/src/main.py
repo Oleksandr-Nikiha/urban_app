@@ -20,6 +20,7 @@ from src.routers import (
     admin_auth,
     cart,
     catalog,
+    csp_report,
     delivery_addresses,
     locations,
     orders,
@@ -225,6 +226,7 @@ app.include_router(locations.router)
 app.include_router(delivery_addresses.router)
 app.include_router(admin.router)
 app.include_router(admin_auth.router)
+app.include_router(csp_report.router)
 
 
 class CachedStaticFiles(StaticFiles):
