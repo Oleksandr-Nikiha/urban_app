@@ -224,27 +224,39 @@ export interface AdminMe {
   location_name?: string | null;
 }
 
+/** Ролі штату. Адмін-панель відкрита лише admin і manager, POS — ще й waiter та cashier. */
+export type StaffRole = "admin" | "manager" | "waiter" | "cashier" | "courier";
+
 export interface Manager {
   id: number;
   telegram_id: number | null;
   full_name: string;
   phone: string;
-  role: "admin" | "manager";
+  role: StaffRole;
   location_id: number | null;
   location_name: string | null;
   is_active: boolean;
+  /** Чи задано PIN для POS (сам PIN не зберігається, лише хеш). */
+  has_pin: boolean;
 }
 
 export interface ManagerCreatePayload {
   telegram_id: number;
-  role: "admin" | "manager";
+  role: StaffRole;
   location_id?: number | null;
 }
 
 export interface ManagerUpdatePayload {
-  role?: "admin" | "manager";
+  role?: StaffRole;
+  /** Явний null знімає прив'язку до закладу; без поля заклад не змінюється. */
   location_id?: number | null;
   is_active?: boolean;
+}
+
+/** Відповідь на видачу PIN: сам PIN показується лише один раз. */
+export interface ManagerPinResult {
+  pin: string;
+  message: string;
 }
 
 export interface AdminCategory {

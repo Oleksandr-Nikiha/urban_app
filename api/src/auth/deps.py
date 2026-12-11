@@ -277,6 +277,20 @@ async def get_optional_current_user(
         return None
 
 
+# Ролі, яким відкрите робоче місце персоналу (POS). Кур'єр у штаті є лише позначкою:
+# ні каси, ні адмін-панелі, ні PIN для нього немає.
+POS_ROLES = ("admin", "manager", "waiter", "cashier")
+
+
+def _ensure_pos_role(staff):
+    if staff.get("role") not in POS_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ця роль не має доступу до робочого місця персоналу.",
+        )
+    return staff
+
+
 async def get_current_staff(
     user: asyncpg.Record = Depends(get_current_user),
     pool: asyncpg.Pool = Depends(get_pool),
@@ -287,7 +301,7 @@ async def get_current_staff(
     """
     # Якщо user вже містить запис менеджера (з s1 staff token):
     if "manager_id" in user or ("role" in user and "is_active" in user and user.get("is_active")):
-        return user
+        return _ensure_pos_role(user)
 
     async with pool.acquire() as conn:
         staff_row = await conn.fetchrow(
@@ -311,7 +325,7 @@ async def get_current_staff(
             detail="Доступ заборонено. Тільки для персоналу закладу.",
         )
 
-    return staff_row
+    return _ensure_pos_role(staff_row)
 
 
 # Ролі, яким відкрита адмін-панель (/api/admin/*). Офіціанти й касири працюють лише в POS.

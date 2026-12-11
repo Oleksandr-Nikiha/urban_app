@@ -15,14 +15,20 @@ class AdminMeOut(BaseModel):
 # --- Менеджери (Штат) ---
 
 
+# Ролі штату. Адмін-панель відкрита лише admin і manager, POS — ще й waiter та cashier;
+# courier (кур'єр) — позначка в штаті без доступу до жодного з них.
+StaffRole = Literal["admin", "manager", "waiter", "cashier", "courier"]
+
+
 class ManagerCreateIn(BaseModel):
     telegram_id: int
-    role: Literal["admin", "manager"] = "manager"
+    role: StaffRole = "manager"
     location_id: int | None = None
 
 
 class ManagerUpdateIn(BaseModel):
-    role: Literal["admin", "manager"] | None = None
+    role: StaffRole | None = None
+    # Явний null знімає прив'язку до закладу; якщо поле не передано — не змінюється
     location_id: int | None = None
     is_active: bool | None = None
 
@@ -36,6 +42,14 @@ class ManagerOut(BaseModel):
     location_id: int | None = None
     location_name: str | None = None
     is_active: bool
+    has_pin: bool = False
+
+
+class ManagerPinOut(BaseModel):
+    """Новий PIN показується один раз: у БД лишається тільки хеш."""
+
+    pin: str
+    message: str
 
 
 # --- Категорії ---

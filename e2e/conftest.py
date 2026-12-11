@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import asyncpg
 import httpx
@@ -237,3 +237,47 @@ def admin_page(context: BrowserContext, page: Page, admin_token: str) -> Page:
     """Сторінка, у якої адмінка вже «залогінена»: токен лежить у localStorage до завантаження застосунку."""
     context.add_init_script(f"localStorage.setItem('urban_admin_token', {json.dumps(admin_token)});")
     return page
+
+
+async def _insert_staff(role: str, name: str, pin: str | None, location_id: int | None) -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
+    from src.auth.password import hash_password
+
+    conn = await asyncpg.connect(DATABASE_URL)
+    try:
+        return await conn.fetchval(
+            """
+            INSERT INTO managers (role, location_id, is_active, pin_code, staff_name)
+            VALUES ($1, $2, true, $3, $4)
+            RETURNING id
+            """,
+            role,
+            location_id,
+            hash_password(pin) if pin else None,
+            name,
+        )
+    finally:
+        await conn.close()
+
+
+@pytest.fixture
+def create_staff(seeded_staff: None):
+    """Фабрика окремих співробітників (без Telegram, вхід за PIN): кожен тест змінює лише своїх людей."""
+
+    def make(role: str = "waiter", pin: str | None = "7391", location_id: int | None = LOCATION_ID) -> dict:
+        name = f"E2E Стажер {uuid.uuid4().hex[:6]}"
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            staff_id = pool.submit(asyncio.run, _insert_staff(role, name, pin, location_id)).result()
+        return {"id": staff_id, "name": name, "pin": pin}
+
+    return make
+
+
+def telegram_init_data(telegram_id: int) -> str:
+    """Підписане вікно Telegram Mini App (initData) — так, як його підписує сам Telegram."""
+    user = json.dumps({"id": telegram_id, "first_name": "E2E"}, separators=(",", ":"))
+    pairs = sorted([("auth_date", str(int(time.time()))), ("user", user)])
+    check_string = "\n".join(f"{key}={value}" for key, value in pairs)
+    secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+    digest = hmac.new(secret, check_string.encode(), hashlib.sha256).hexdigest()
+    return urlencode([*pairs, ("hash", digest)])

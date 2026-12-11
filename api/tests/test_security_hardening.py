@@ -137,8 +137,12 @@ class TestPosPinHardening:
         res = await async_client.get("/api/pos/staff")
         assert res.status_code == 200
         assert res.json() == [{"id": 1, "staff_name": "Іван"}]
-        sql = mock_db_conn.fetch.call_args[0][0]
-        assert "m.role" not in sql and "location" not in sql
+        sql, allowed_roles = mock_db_conn.fetch.call_args[0]
+        # Ролі й заклади в SELECT не потрапляють (роль лише фільтрує список)
+        select_part = sql.split("FROM")[0]
+        assert "role" not in select_part and "location" not in sql
+        # Кур'єр не має доступу до каси, тож у списку входу його немає
+        assert "courier" not in allowed_roles
 
     async def test_wrong_pin_counts_per_staff_and_ip(self, async_client, mock_db_conn):
         fake = FakeRedis()

@@ -13,7 +13,10 @@
 - `test_admin_panel.py` — адмінка: API не пускає без токена і з підробленим, екран входу без токена, підтвердження
   нового замовлення (статус у БД), вкладка меню;
 - `test_pos_terminal.py` — POS: хибний PIN відхиляється, правильний пускає; замовлення «в закладі» на стіл
-  (оплата `pending`) з перевіркою в адмінському API.
+  (оплата `pending`) з перевіркою в адмінському API;
+- `test_admin_staff.py` — штат: офіціант стає кур'єром (PIN зникає, у POS його більше немає), роль касира
+  вимагає заклад, видача нового PIN з адмінки і справжній вхід у POS за ним (старі PIN і сесія мертві),
+  власну роль змінити не можна, кур'єр із залишковим PIN не входить у POS, `/admin/me` для офіціанта не падає.
 
 Персонал для адмінки та POS (адмін `telegram_id` 900000001, офіціант 900000002 з PIN 4321) сідається у БД
 фікстурою `seeded_staff`, а токен адміна видає справжній `POST /admin/auth/telegram-widget` з підписом за `BOT_TOKEN`.
@@ -59,6 +62,6 @@ BOT_TOKEN=123456:e2e-test-token E2E_EXPECT_REDIS=1 pytest e2e   # DATABASE_URL �
 (типово `http://127.0.0.1:4175/urban-bites/restaurants/`), `E2E_ADMIN_URL`
 (`http://127.0.0.1:4178/urban-bites/admin/`), `E2E_POS_URL` (`http://127.0.0.1:4177/urban-bites/pos/`),
 `E2E_DATABASE_URL` (або `DATABASE_URL`) і `BOT_TOKEN` — база й токен бота, з якими запущено API
-(PIN і токени підписуються ними), `E2E_EXPECT_REDIS=1` вмикає тест ліміту замовлень. Один прогін створює ~8 замовлень з одного IP, тож після кількох прогонів поспіль (ліміт `ORDER_LIMIT_PER_IP`, вікно 10 хв) чистьте Redis: `docker exec e2e-redis redis-cli flushall`.
+(PIN і токени підписуються ними), `E2E_EXPECT_REDIS=1` вмикає тест ліміту замовлень. Один прогін створює ~9 замовлень з одного IP, тож після кількох прогонів поспіль (ліміт `ORDER_LIMIT_PER_IP`, вікно 10 хв) чистьте Redis: `docker exec e2e-redis redis-cli flushall`.
 
 У CI цей набір запускає job «E2E» (`.github/workflows/ci.yml`).

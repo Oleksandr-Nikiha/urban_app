@@ -7,6 +7,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from src.auth.admin_token import create_staff_token
+from src.auth.deps import POS_ROLES
 from src.auth.password import hash_password, verify_password
 from src.config import get_settings
 from src.db.connection import get_pool
@@ -83,9 +84,10 @@ async def list_pos_staff(pool: asyncpg.Pool = Depends(get_pool)):
                    COALESCE(m.staff_name, u.first_name, 'Співробітник') AS staff_name
             FROM managers m
             LEFT JOIN users u ON u.telegram_id = m.telegram_id
-            WHERE m.is_active = true AND m.pin_code IS NOT NULL
+            WHERE m.is_active = true AND m.pin_code IS NOT NULL AND m.role = ANY($1::text[])
             ORDER BY m.id ASC
-            """
+            """,
+            list(POS_ROLES),
         )
         return [PosStaffPublicOut(**dict(r)) for r in rows]
 
@@ -129,9 +131,10 @@ async def verify_staff_pin(
         FROM managers m
         LEFT JOIN users u ON u.telegram_id = m.telegram_id
         LEFT JOIN locations l ON l.id = m.location_id
-        WHERE m.id = $1 AND m.is_active = true
+        WHERE m.id = $1 AND m.is_active = true AND m.role = ANY($2::text[])
         """,
         staff_id,
+        list(POS_ROLES),
     )
 
     is_pin_valid = False
