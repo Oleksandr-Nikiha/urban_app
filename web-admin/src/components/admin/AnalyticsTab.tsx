@@ -17,6 +17,20 @@ const PERIOD_OPTIONS: { id: AnalyticsPeriod; label: string }[] = [
   { id: "all", label: "Весь час" },
 ];
 
+// Усі значення orders.fulfillment_type / orders.payment_method; невідоме значення показуємо як є
+const FULFILLMENT_LABELS: Record<string, { icon: string; label: string }> = {
+  delivery: { icon: "🛵", label: "Доставка кур'єром" },
+  pickup: { icon: "🏃", label: "Самовивіз" },
+  dine_in: { icon: "🏛️", label: "В закладі" },
+};
+
+const PAYMENT_LABELS: Record<string, { icon: string; label: string }> = {
+  cash: { icon: "💵", label: "Готівка" },
+  card: { icon: "💳", label: "Картка" },
+  qr: { icon: "📱", label: "QR-код" },
+  pending: { icon: "⏳", label: "Очікує оплати" },
+};
+
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   pending_moderation: { label: "Очікує модерації", color: "bg-amber-500/15 text-amber-500" },
   confirmed: { label: "Підтверджено", color: "bg-blue-500/15 text-blue-500" },
@@ -255,7 +269,10 @@ export function AnalyticsTab({ locationId }: AnalyticsTabProps) {
           </h3>
           <div className="space-y-2.5">
             {by_fulfillment.map((item) => {
-              const isDelivery = item.fulfillment_type === "delivery";
+              const fulfillment = FULFILLMENT_LABELS[item.fulfillment_type] ?? {
+                icon: "📦",
+                label: item.fulfillment_type,
+              };
               return (
                 <div
                   key={item.fulfillment_type}
@@ -263,9 +280,9 @@ export function AnalyticsTab({ locationId }: AnalyticsTabProps) {
                   style={{ background: "var(--app-surface-2)" }}
                 >
                   <div className="flex items-center gap-2">
-                    <span className="text-base">{isDelivery ? "🛵" : "🏃"}</span>
+                    <span className="text-base">{fulfillment.icon}</span>
                     <div>
-                      <p className="font-bold">{isDelivery ? "Доставка кур'єром" : "Самовивіз"}</p>
+                      <p className="font-bold">{fulfillment.label}</p>
                       <p className="opacity-60 text-[11px]">{item.count} зам.</p>
                     </div>
                   </div>
@@ -286,15 +303,9 @@ export function AnalyticsTab({ locationId }: AnalyticsTabProps) {
           </h3>
           <div className="space-y-2.5">
             {by_payment.map((item) => {
-              const getIcon = (method: string) => {
-                if (method === "card") return "💳";
-                if (method === "qr") return "📱";
-                return "💵";
-              };
-              const getLabel = (method: string) => {
-                if (method === "card") return "Картка";
-                if (method === "qr") return "QR-код";
-                return "Готівка";
+              const payment = PAYMENT_LABELS[item.payment_method] ?? {
+                icon: "💰",
+                label: item.payment_method,
               };
               return (
                 <div
@@ -303,9 +314,9 @@ export function AnalyticsTab({ locationId }: AnalyticsTabProps) {
                   style={{ background: "var(--app-surface-2)" }}
                 >
                   <div className="flex items-center gap-2">
-                    <span className="text-base">{getIcon(item.payment_method)}</span>
+                    <span className="text-base">{payment.icon}</span>
                     <div>
-                      <p className="font-bold">{getLabel(item.payment_method)}</p>
+                      <p className="font-bold">{payment.label}</p>
                       <p className="opacity-60 text-[11px]">{item.count} зам.</p>
                     </div>
                   </div>
