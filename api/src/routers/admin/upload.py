@@ -92,9 +92,8 @@ async def upload_image(
     # Файл має бути справжнім зображенням: те, що Pillow не розпізнав, не зберігаємо
     # (інакше під розширенням .png можна покласти HTML/скрипт — polyglot-файл).
     try:
-        img = Image.open(io.BytesIO(content))
-        img.verify()
-        img = Image.open(io.BytesIO(content))
+        Image.open(io.BytesIO(content)).verify()
+        img: Image.Image = Image.open(io.BytesIO(content))
     except Exception as exc:
         logger.warning("Відхилено завантаження: файл не є зображенням (%s)", exc)
         raise HTTPException(

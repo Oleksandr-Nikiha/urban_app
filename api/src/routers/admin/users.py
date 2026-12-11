@@ -1,3 +1,5 @@
+from typing import Any
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -62,7 +64,7 @@ async def update_admin_user(
     Доступно виключно адміністратору (не менеджеру).
     """
     updates = []
-    params = [user_id]
+    params: list[Any] = [user_id]
 
     if data.is_blocked is not None:
         params.append(data.is_blocked)

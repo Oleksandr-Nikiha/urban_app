@@ -176,6 +176,7 @@ async def create_auth_session(
 
     # Дані пристрою для картки підтвердження в боті (захист від фішингу сесії)
     forwarded = request.headers.get("x-forwarded-for")
+    requester_ip: str | None
     if forwarded:
         requester_ip = forwarded.split(",")[-1].strip()
     else:

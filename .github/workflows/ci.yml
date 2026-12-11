@@ -35,6 +35,25 @@ jobs:
       - name: Перевірка контрактів фронтенду та web-shared
         run: python scripts/check_frontend_contracts.py
 
+  types:
+    name: Типи Python (mypy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+
+      # Залежності потрібні mypy, щоб бачити справжні типи pydantic-схем і asyncpg
+      - name: Встановити залежності та mypy
+        run: pip install -q -r api/requirements.txt mypy==2.4.1
+
+      - name: mypy (конфіг — mypy.ini)
+        run: mypy
+
   imports:
     name: Імпорт застосунків
     runs-on: ubuntu-latest

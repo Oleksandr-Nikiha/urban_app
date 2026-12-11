@@ -1,3 +1,5 @@
+from typing import Any
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -29,7 +31,7 @@ async def admin_list_delivery_addresses(
         FROM delivery_addresses
         WHERE 1=1
     """
-    params = []
+    params: list[Any] = []
     if city:
         params.append(city.strip())
         query += f" AND lower(city) = lower(${len(params)})"
@@ -91,7 +93,7 @@ async def admin_update_delivery_address(
 ):
     """Оновлення адреси або перемикання стоплиста."""
     updates = []
-    params = [address_id]
+    params: list[Any] = [address_id]
 
     if data.city is not None:
         params.append(data.city.strip())

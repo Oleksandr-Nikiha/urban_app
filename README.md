@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 366 автотестів (100% green) та наскрізні e2e-тести в браузері.
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 375 автотестів (100% green) та наскрізні e2e-тести в браузері.
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -475,8 +475,9 @@ curl -s -X POST localhost:8010/api/cart/items \
 ```bash
 ruff check api bot e2e                                # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
+mypy                                                  # типи Python в api/src (конфіг — mypy.ini)
 python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 366 автотестів (pytest.ini)
+pytest                                                # запуск 375 автотестів (pytest.ini)
 pytest e2e                                            # наскрізні тести (потрібен стенд, див. e2e/README.md)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
