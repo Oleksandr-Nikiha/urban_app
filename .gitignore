@@ -22,6 +22,9 @@ dist-*/
 npm-debug.log*
 yarn-error.log*
 
+# --- e2e ---
+e2e/artifacts/
+
 # --- IDE / OS ---
 .vscode/
 .idea/

@@ -27,7 +27,7 @@ jobs:
         run: pip install ruff==0.16.5
 
       - name: ruff check
-        run: ruff check api bot
+        run: ruff check api bot e2e
 
       - name: Перевірка синтаксису
         run: python -m compileall -q api/src bot/src
@@ -170,6 +170,111 @@ jobs:
         env:
           BRAND: ${{ matrix.brand }}
         run: npx vite build
+
+  e2e:
+    name: E2E (БД, API, сайт, браузер)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e
+          POSTGRES_DB: urban_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U e2e -d urban_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://e2e:e2e@127.0.0.1:5432/urban_e2e
+      PGPASSWORD: e2e
+      BOT_TOKEN: "123456:e2e-test-token"
+      SECRET_KEY: e2e0123456789abcdef0123456789abcdef0123456789abcdef
+      REDIS_URL: redis://127.0.0.1:6379/0
+      # Один прогін робить ~120 запитів з одного IP: піднімаємо загальні ліміти
+      RATE_LIMIT_REQUESTS: "1000"
+      ORDER_LIMIT_PER_IP: "100"
+      E2E_EXPECT_REDIS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            api/requirements.txt
+            e2e/requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-shop/package-lock.json
+
+      - name: Встановити залежності API та e2e
+        run: |
+          pip install -q -r api/requirements.txt -r e2e/requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Міграції та сид каталогу
+        run: |
+          python scripts/migrate.py
+          psql -q -h 127.0.0.1 -U e2e -d urban_e2e -v ON_ERROR_STOP=1 -f db/seed/seed_catalog.sql
+
+      - name: Запустити API
+        working-directory: api
+        run: |
+          nohup python -m uvicorn src.main:app --host 127.0.0.1 --port 8000 > ../api.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8000/api/health && exit 0
+            sleep 1
+          done
+          echo "::error::API не запустився"
+          cat ../api.log
+          exit 1
+
+      - name: Зібрати та запустити сайт закладу (pizza)
+        working-directory: web-shop
+        env:
+          BRAND: pizza
+        run: |
+          npm ci
+          npx vite build
+          nohup npx vite preview --host 127.0.0.1 --port 4175 > ../shop.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:4175/urban-bites/restaurants/ > /dev/null && exit 0
+            sleep 1
+          done
+          echo "::error::Сайт не запустився"
+          cat ../shop.log
+          exit 1
+
+      - name: Запуск e2e-тестів
+        run: pytest e2e
+
+      - name: Знімки сторінок і лог API при падінні
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: |
+            e2e/artifacts
+            api.log
+            shop.log
+          if-no-files-found: ignore
 
   build:
     name: Збірка образів
