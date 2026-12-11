@@ -68,3 +68,8 @@ BOT_TOKEN=123456:e2e-test-token E2E_EXPECT_REDIS=1 pytest e2e   # DATABASE_URL �
 (PIN і токени підписуються ними), `E2E_EXPECT_REDIS=1` вмикає тест ліміту замовлень. Один прогін створює ~9 замовлень з одного IP, тож після кількох прогонів поспіль (ліміт `ORDER_LIMIT_PER_IP`, вікно 10 хв) чистьте Redis: `docker exec e2e-redis redis-cli flushall`.
 
 У CI цей набір запускає job «E2E» (`.github/workflows/ci.yml`).
+
+## Демо-стенд
+
+Окремо від `e2e/` у CI є джоб «Демо-стенд»: він піднімає `docker-compose.demo.yml` (`./scripts/demo.sh up`) і запускає
+`./scripts/demo.sh check`. Це димова перевірка, а не набір сценаріїв: сторінки, готовність API, дані сиду, вхід адміна.

@@ -1,0 +1,63 @@
+# Caddy демо-стенда: той самий розклад, що на живому сайті.
+#   /urban-bites/            портал Urban Club (web-group)
+#   /urban-bites/restaurants Urban Pizza & Sushi    /urban-bites/cafe  Urban Bakery & Coffee
+#   /urban-bites/pos         POS-термінал           /urban-bites/admin веб-адмінка
+#   /urban-bites/app         Telegram Mini App (поза Telegram — лише гостьовий режим)
+#   /urban-bites/api/*       FastAPI (/api/* у самому API)
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	encode gzip zstd
+	root * /srv
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	redir / /urban-bites/ 302
+
+	handle_path /urban-bites/api/* {
+		rewrite * /api{uri}
+		request_body {
+			max_size 16MB
+		}
+		reverse_proxy api:8000
+	}
+
+	# Окремі застосунки: SPA-fallback на власний index.html
+	redir /urban-bites/app /urban-bites/app/
+	handle /urban-bites/app/* {
+		try_files {path} /urban-bites/app/index.html
+		file_server
+	}
+	redir /urban-bites/cafe /urban-bites/cafe/
+	handle /urban-bites/cafe/* {
+		try_files {path} /urban-bites/cafe/index.html
+		file_server
+	}
+	redir /urban-bites/restaurants /urban-bites/restaurants/
+	handle /urban-bites/restaurants/* {
+		try_files {path} /urban-bites/restaurants/index.html
+		file_server
+	}
+	redir /urban-bites/pos /urban-bites/pos/
+	handle /urban-bites/pos/* {
+		try_files {path} /urban-bites/pos/index.html
+		file_server
+	}
+	redir /urban-bites/admin /urban-bites/admin/
+	handle /urban-bites/admin/* {
+		try_files {path} /urban-bites/admin/index.html
+		file_server
+	}
+
+	# Портал мережі в корені /urban-bites/
+	handle /urban-bites/* {
+		try_files {path} /urban-bites/index.html
+		file_server
+	}
+}

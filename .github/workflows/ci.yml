@@ -168,12 +168,34 @@ jobs:
         run: |
           docker compose -f docker-compose.dev.yml config -q
           docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.demo.yml config -q
 
       - name: Синтаксис Caddyfile
         run: |
-          docker run --rm \
-            -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+          for file in caddy/Caddyfile demo/Caddyfile; do
+            docker run --rm \
+              -v "$PWD/$file:/etc/caddy/Caddyfile:ro" \
+              caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile
+          done
+
+  # Демо-стенд (docker-compose.demo.yml) справді піднімається: міграції, сид, збірка всіх фронтендів,
+  # а `demo.sh check` бачить усі сторінки й наповнену базу. Без цього демо мовчки псується від зміни схеми чи сиду.
+  demo:
+    name: Демо-стенд
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Піднятися
+        run: ./scripts/demo.sh up
+
+      - name: Димова перевірка
+        run: ./scripts/demo.sh check
+
+      - name: Логи при падінні
+        if: failure()
+        run: docker compose -f docker-compose.demo.yml logs --tail=80
 
   frontend:
     name: Фронтенд — типи та збірка

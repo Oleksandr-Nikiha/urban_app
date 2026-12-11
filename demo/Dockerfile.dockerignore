@@ -1,0 +1,12 @@
+# Контекст demo/Dockerfile — корінь репозиторію. Корінь .dockerignore не відсікає node_modules
+# у підпапках, тож хостові залежності й збірки не мають потрапляти в образ.
+.git
+.env
+.env.*
+!.env.example
+.venv/
+**/node_modules
+**/dist
+**/dist-*
+**/__pycache__
+e2e/artifacts

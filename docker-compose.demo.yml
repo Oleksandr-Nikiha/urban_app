@@ -1,0 +1,100 @@
+# Демо-стенд Urban Bites: уся система локально однією командою, без Telegram-бота й зовнішньої БД.
+#
+#     ./scripts/demo.sh            # або: docker compose -f docker-compose.demo.yml up -d --build --wait
+#
+# Що всередині: PostgreSQL + Redis, міграції, демо-дані (каталог, персонал із відомими PIN, два тижні
+# замовлень), API та Caddy зі статикою всіх фронтендів на http://localhost:8080/urban-bites/.
+# Бота немає: сповіщення в Telegram не надсилаються, вхід в адмінку видає `./scripts/demo.sh admin`.
+#
+# УВАГА: у стенда відомі всім PIN-коди й ключі, тому порт відкрито лише на localhost.
+# Для сервера це не підходить: використовуйте docker-compose.yml.
+name: urban-demo
+
+x-demo-env: &demo-env
+  DATABASE_URL: postgresql://urban_demo:urban_demo@postgres:5432/urban_demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: urban_demo
+      POSTGRES_USER: urban_demo
+      POSTGRES_PASSWORD: urban_demo
+    volumes:
+      - demo_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U urban_demo -d urban_demo"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrator:
+    build:
+      context: .
+      dockerfile: scripts/Dockerfile.migrator
+    restart: "no"
+    environment: *demo-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  seed:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile.seed
+    restart: "no"
+    environment: *demo-env
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: *demo-env
+      REDIS_URL: redis://redis:6379/0
+      # Вигадані ключі: стенд не підключений до Telegram, а токени сесій підписуються SECRET_KEY
+      BOT_TOKEN: "123456:demo-bot-token-not-a-real-bot"
+      SECRET_KEY: demo-secret-key-not-for-production-0123456789
+      MINI_APP_URL: http://localhost:${DEMO_PORT:-8080}/urban-bites/app/
+      # Щоб відвідувач міг спробувати кілька замовлень поспіль
+      ORDER_LIMIT_PER_IP: "100"
+      RATE_LIMIT_REQUESTS: "600"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    volumes:
+      - demo_uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEMO_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  demo_pg:
+  demo_uploads:
