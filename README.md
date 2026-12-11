@@ -491,8 +491,28 @@ handle {
 }
 ```
 
-Статику можна зібрати локально (`npm --prefix frontend run build`) і розкласти
-у директорію веб-сервера (наприклад, `/var/www/urban-app`).
+Усі фронтенди збираються й розкладаються одним скриптом (збірка йде в запущених
+dev-контейнерах, бо Node на хості немає):
+
+```bash
+./scripts/deploy_frontend.sh              # усі: app cafe restaurants group pos admin
+./scripts/deploy_frontend.sh pos admin    # лише вибрані
+```
+
+| Застосунок | Джерело | Каталог | URL |
+|---|---|---|---|
+| `app` | `frontend` | `/var/www/urban-bites/app` | `/urban-bites/app/` |
+| `cafe` | `web-shop`, `BRAND=croissants` | `/var/www/urban-bites/cafe` | `/urban-bites/cafe/` |
+| `restaurants` | `web-shop`, `BRAND=pizza` | `/var/www/urban-bites/restaurants` | `/urban-bites/restaurants/` |
+| `group` | `web-group` | `/var/www/urban-bites/group` | `/urban-bites/` |
+| `pos` | `web-pos` | `/var/www/urban-bites/pos` | `/urban-bites/pos/` |
+| `admin` | `web-admin` | `/var/www/urban-bites/admin` | `/urban-bites/admin/` |
+
+Скрипт перевіряє бандл на `BOT_TOKEN` та `initData`, ставить SELinux-контекст
+`httpd_sys_content_t`. Caddy віддає каталоги через `file_server` (сніпет `urban_spa`:
+`/assets/*` кешуються назавжди, `index.html` — `no-cache`). **Зміни у фронтенді
+з'являються на публічному домені лише після запуску скрипта** — dev-сервери
+(`127.0.0.1:5173–5178`) лишаються тільки для розробки.
 
 **Dev-сервер Vite назовні виставляти не можна.** Він віддає вихідні тексти
 з уже підставленими значеннями `VITE_*`-змінних, а серед них `VITE_DEV_INIT_DATA` —

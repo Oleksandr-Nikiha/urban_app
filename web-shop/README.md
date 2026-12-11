@@ -26,6 +26,9 @@ npm run build:all                       # перевірка обох бренд
 
 У Docker бренд задається build-аргументом `BRAND` (див. `docker-compose.yml`).
 
+На публічному домені (хостовий Caddy) сайти віддаються статикою: `./scripts/deploy_frontend.sh cafe restaurants`
+збирає бренди в `dist-croissants` / `dist-pizza` і розкладає в `/var/www/urban-bites/<cafe|restaurants>`.
+
 ## Як підключити новий заклад (~30 хв)
 
 1. Скопіюйте `brands/pizza` у `brands/<новий-id>` (лише латиниця, цифри, дефіс).
@@ -36,6 +39,7 @@ npm run build:all                       # перевірка обох бренд
 4. Додайте сервіс у `docker-compose.yml` за зразком `web-pizza` (свій `BRAND`,
    `SITE_PREFIX`, профіль) і маршрут у `caddy/Caddyfile`.
 5. Увімкніть профіль у `.env`: `COMPOSE_PROFILES=<новий-id>`.
+6. Для публічного домену додайте застосунок у `scripts/deploy_frontend.sh` (контейнер, `--outDir dist-<id>`, каталог) і блок `handle_path` з `import urban_spa` у хостовий Caddyfile.
 
 ## Кольори
 

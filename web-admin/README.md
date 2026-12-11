@@ -34,7 +34,7 @@
 
 - **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS v4, TanStack Query v5
 - **Мережа:** REST API до FastAPI (`/urban-bites/api/`)
-- **Docker:** порт `5178` (проксується Caddy на `https://nikiga-ax.duckdns.org/urban-bites/admin/` та локально)
+- **Docker:** dev-сервер на `127.0.0.1:5178` (лише для розробки). Публічно `https://nikiga-ax.duckdns.org/urban-bites/admin/` віддається статикою: `./scripts/deploy_frontend.sh admin`
 
 ---
 
