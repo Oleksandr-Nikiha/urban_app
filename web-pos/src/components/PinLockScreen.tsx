@@ -167,9 +167,12 @@ export function PinLockScreen({ staffList, onSuccess, onAuth }: PinLockScreenPro
           </button>
         </div>
 
-        <p className="text-[10px] sm:text-[11px] text-zinc-500 mt-4 text-center">
-          Тестовий PIN: <code className="text-zinc-300 bg-white/5 px-1 py-0.5 rounded">1111</code> або <code className="text-zinc-300 bg-white/5 px-1 py-0.5 rounded">2222</code>
-        </p>
+        {/* Підказка лише в dev-збірці: у продакшені публічний екран входу не показує жодних PIN */}
+        {import.meta.env.DEV && (
+          <p className="text-[10px] sm:text-[11px] text-zinc-500 mt-4 text-center">
+            Тестовий PIN: <code className="text-zinc-300 bg-white/5 px-1 py-0.5 rounded">1111</code> або <code className="text-zinc-300 bg-white/5 px-1 py-0.5 rounded">2222</code>
+          </p>
+        )}
       </div>
     </div>
   );
