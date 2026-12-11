@@ -23,6 +23,15 @@ export interface WebOrderCreatePayload {
   source?: string;
   bonus_spent?: number;
   items: WebOrderItemPayload[];
+  /** Токен Cloudflare Turnstile — лише для анонімного замовлення, коли капча увімкнена */
+  captcha_token?: string | null;
+}
+
+/** GET /api/orders/web/captcha: site_key = null — капча вимкнена */
+export interface CaptchaConfig {
+  provider: "turnstile";
+  site_key: string | null;
+  action: string;
 }
 
 export interface OrderItemOptionOut {

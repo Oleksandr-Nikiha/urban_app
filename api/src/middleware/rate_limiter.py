@@ -56,7 +56,8 @@ async def rate_limiter(request: Request) -> None:
     if client is None:
         return
 
-    key = f"rl:{client_ip(request)}"
+    ip = client_ip(request)
+    key = f"rl:{ip}"
 
     try:
         current_count = await client.incr(key)
@@ -68,7 +69,7 @@ async def rate_limiter(request: Request) -> None:
             ttl = max(ttl, 1)
             logger.warning(
                 "Rate limit перевищено для IP %s: %d запитів за вікно %ds (TTL: %ds)",
-                client_ip,
+                ip,
                 current_count,
                 settings.rate_limit_window_seconds,
                 ttl,

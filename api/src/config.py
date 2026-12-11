@@ -71,6 +71,18 @@ class Settings(BaseSettings):
     rate_limit_requests: int = 120  # макс. кількість запитів за вікно
     rate_limit_window_seconds: int = 60  # розмір вікна в секундах
 
+    # Ліміти на створення замовлень (аудит №9): рахуються лише успішні замовлення
+    # за ковзне вікно; персонал не обмежується.
+    order_limit_window_seconds: int = 600
+    order_limit_per_ip: int = 5  # анонімні замовлення з одного IP
+    order_limit_per_phone: int = 3  # анонімні замовлення на один номер
+    order_limit_per_user: int = 10  # замовлення одного акаунта (сайт + Mini App)
+
+    # Cloudflare Turnstile на анонімному чекауті сайтів. Порожній секрет — капча вимкнена.
+    # Ключ сайту публічний (віддається фронтенду), секрет — лише на сервері.
+    turnstile_site_key: str = ""
+    turnstile_secret_key: str = ""
+
     # Origins, яким дозволено ходити в API з браузера (Vite у dev, домен Mini App у проді).
     # У .env задається рядком через кому: CORS_ORIGINS=http://localhost:5173,https://app.example.com
     #
