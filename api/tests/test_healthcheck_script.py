@@ -53,7 +53,7 @@ class Harness:
             "MINI_APP_URL=https://example.test/urban-bites/app\n"
         )
 
-    def run(self, **extra: str) -> subprocess.CompletedProcess:
+    def run(self, *args: str, **extra: str) -> subprocess.CompletedProcess:
         env = {
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "HOME": str(self.tmp),
@@ -63,7 +63,7 @@ class Harness:
             **extra,
         }
         return subprocess.run(
-            ["bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=30, check=False
+            ["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True, timeout=30, check=False
         )
 
     @property
@@ -189,3 +189,23 @@ def test_no_urls_is_a_config_error(harness):
     result = harness.run()
     assert result.returncode == 2
     assert "нічого перевіряти" in result.stdout
+
+
+def test_test_flag_sends_a_message_without_checking_sites(harness):
+    result = harness.run("--test")
+    assert result.returncode == 0
+    assert len(harness.telegram_calls) == 1
+    assert "перевірка сповіщень" in harness.telegram_calls[0]
+    assert harness.checked_urls == []
+    assert not (harness.state / "health.state").exists()
+
+
+def test_test_flag_reports_a_delivery_failure(harness):
+    result = harness.run("--test", STUB_TG_CODE="401")
+    assert result.returncode == 1
+    assert "Не вдалося" in result.stdout
+
+
+def test_test_flag_works_without_urls(harness):
+    harness.env_file.write_text(f"BOT_TOKEN={TOKEN}\nMANAGER_CHAT_ID=-1\n")
+    assert harness.run("--test").returncode == 0

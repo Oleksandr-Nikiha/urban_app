@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 363 автотести (100% green) та наскрізні e2e-тести в браузері.
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 366 автотестів (100% green) та наскрізні e2e-тести в браузері.
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -358,6 +358,7 @@ docker compose -f docker-compose.dev.yml restart frontend
    Якщо перевірка не проходить два запуски поспіль, бот надсилає в чат `ALERT_CHAT_ID`
    (або `MANAGER_CHAT_ID`) одне повідомлення про збій, а після відновлення — одне про відновлення.
    Працює на тому ж сервері, тож не бачить вимкнення електрики чи інтернету.
+   Перевірити, що сповіщення доходять: `scripts/healthcheck_alert.sh --test`.
 
 ---
 
@@ -475,7 +476,7 @@ curl -s -X POST localhost:8010/api/cart/items \
 ruff check api bot e2e                                # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
 python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 363 автотестів (pytest.ini)
+pytest                                                # запуск 366 автотестів (pytest.ini)
 pytest e2e                                            # наскрізні тести (потрібен стенд, див. e2e/README.md)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \

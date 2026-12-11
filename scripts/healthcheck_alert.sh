@@ -7,6 +7,8 @@
 # Telegram один раз, а коли все відновилось — повідомлення про відновлення.
 # Поки стан не змінюється, мовчить, тож лог не росте.
 #
+# Перевірити, що сповіщення доходять:  scripts/healthcheck_alert.sh --test
+#
 # Налаштування в cron:
 #   */5 * * * * /home/user/urban_app/scripts/healthcheck_alert.sh >> /var/log/urban_health.log 2>&1
 #
@@ -50,15 +52,6 @@ TIMEOUT="$(cfg HEALTHCHECK_TIMEOUT)"; TIMEOUT="${TIMEOUT:-10}"
 STATE_DIR="$(cfg HEALTHCHECK_STATE_DIR)"; STATE_DIR="${STATE_DIR:-$HOME/.local/state/urban_app}"
 STATE_FILE="$STATE_DIR/health.state"
 
-if [ -z "$URLS" ]; then
-    if [ -z "$MINI_APP_URL" ]; then
-        log "[ERROR] Не задано ні HEALTHCHECK_URLS, ні MINI_APP_URL: нічого перевіряти."
-        exit 2
-    fi
-    app="${MINI_APP_URL%/}"
-    URLS="${app%/app}/api/health/ready $app/"
-fi
-
 mkdir -p "$STATE_DIR"
 status=up; fails=0; since=0
 if [ -f "$STATE_FILE" ]; then
@@ -81,6 +74,25 @@ send_telegram() {
             --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "text=$1" 2>/dev/null) || true
     [ "$code" = "200" ]
 }
+
+# Ручна перевірка, що сповіщення доходять: healthcheck_alert.sh --test
+if [ "${1:-}" = "--test" ]; then
+    if send_telegram "✅ Urban Bites: перевірка сповіщень. Якщо ви бачите це повідомлення, моніторинг зможе сюди писати."; then
+        log "[INFO] Тестове сповіщення надіслано."
+        exit 0
+    fi
+    log "[ERROR] Не вдалося надіслати тестове сповіщення."
+    exit 1
+fi
+
+if [ -z "$URLS" ]; then
+    if [ -z "$MINI_APP_URL" ]; then
+        log "[ERROR] Не задано ні HEALTHCHECK_URLS, ні MINI_APP_URL: нічого перевіряти."
+        exit 2
+    fi
+    app="${MINI_APP_URL%/}"
+    URLS="${app%/app}/api/health/ready $app/"
+fi
 
 failed=""
 for url in $URLS; do
