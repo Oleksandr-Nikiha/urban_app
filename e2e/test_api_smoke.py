@@ -4,28 +4,10 @@
 """
 
 import os
-import uuid
 
 import httpx
 import pytest
-from conftest import LOCATION_ID
-
-
-def _phone() -> str:
-    """Унікальний номер на кожен виклик, щоб ліміти замовлень не заважали тестам."""
-    return "+38050" + f"{uuid.uuid4().int % 10_000_000:07d}"
-
-
-def _order_payload(simple_product: dict, phone: str | None = None, qty: int = 1) -> dict:
-    return {
-        "location_id": LOCATION_ID,
-        "fulfillment_type": "pickup",
-        "contact_name": "E2E Тест",
-        "contact_phone": phone or _phone(),
-        "payment_method": "cash",
-        "source": "web_pizza",
-        "items": [{"variant_id": simple_product["variant_id"], "qty": qty}],
-    }
+from conftest import LOCATION_ID, order_payload, unique_phone
 
 
 def test_health(api: httpx.Client) -> None:
@@ -53,7 +35,7 @@ def test_unknown_product_is_404(api: httpx.Client) -> None:
 
 
 def test_guest_pickup_order_roundtrip(api: httpx.Client, simple_product: dict) -> None:
-    payload = _order_payload(simple_product, qty=2)
+    payload = order_payload(simple_product, qty=2)
     created = api.post("/orders/web", json=payload)
     assert created.status_code == 201, created.text
     order = created.json()
@@ -70,14 +52,14 @@ def test_guest_pickup_order_roundtrip(api: httpx.Client, simple_product: dict) -
 
 
 def test_order_with_unknown_variant_is_rejected(api: httpx.Client, simple_product: dict) -> None:
-    payload = _order_payload(simple_product)
+    payload = order_payload(simple_product)
     payload["items"] = [{"variant_id": 999999, "qty": 1}]
     resp = api.post("/orders/web", json=payload)
     assert 400 <= resp.status_code < 500
 
 
 def test_delivery_requires_address(api: httpx.Client, simple_product: dict) -> None:
-    payload = _order_payload(simple_product)
+    payload = order_payload(simple_product)
     payload["fulfillment_type"] = "delivery"
     resp = api.post("/orders/web", json=payload)
     assert resp.status_code == 422
@@ -93,9 +75,9 @@ def test_order_history_requires_auth(api: httpx.Client) -> None:
 )
 def test_phone_order_limit_returns_429(api: httpx.Client, simple_product: dict) -> None:
     """Аудит №9: не більше 3 успішних замовлень з одного номера за вікно."""
-    phone = _phone()
+    phone = unique_phone()
     for _ in range(3):
-        assert api.post("/orders/web", json=_order_payload(simple_product, phone)).status_code == 201
-    blocked = api.post("/orders/web", json=_order_payload(simple_product, phone))
+        assert api.post("/orders/web", json=order_payload(simple_product, phone)).status_code == 201
+    blocked = api.post("/orders/web", json=order_payload(simple_product, phone))
     assert blocked.status_code == 429
     assert int(blocked.headers["Retry-After"]) > 0

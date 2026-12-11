@@ -1,7 +1,7 @@
 # Наскрізні (e2e) тести
 
-Перевіряють усю ланку: **міграції + сид у PostgreSQL → реальний API → зібраний сайт закладу
-(web-shop, бренд `pizza`) → справжній браузер Chromium**. Юніт-тести бекенду (`api/tests`) працюють
+Перевіряють усю ланку: **міграції + сид у PostgreSQL → реальний API → зібрані сайт закладу
+(web-shop, бренд `pizza`), веб-адмінка і POS → справжній браузер Chromium**. Юніт-тести бекенду (`api/tests`) працюють
 на моках і цього не бачать.
 
 Що покрито:
@@ -9,7 +9,15 @@
 - `test_api_smoke.py` — health, каталог із сиду, гостьове замовлення «створено → читається за токеном»,
   відхилення хибних замовлень, доступ до історії, ліміт замовлень на номер (потрібен Redis);
 - `test_shop_guest_checkout.py` — меню з БД, повний шлях гостя «+ → В кошик → Оформити → Самовивіз →
-  Підтвердити» з перевіркою, що замовлення справді збережене, і порожня форма, що замовлення не створює.
+  Підтвердити» з перевіркою, що замовлення справді збережене, і порожня форма, що замовлення не створює;
+- `test_admin_panel.py` — адмінка: API не пускає без токена і з підробленим, екран входу без токена, підтвердження
+  нового замовлення (статус у БД), вкладка меню;
+- `test_pos_terminal.py` — POS: хибний PIN відхиляється, правильний пускає; замовлення «в закладі» на стіл
+  (оплата `pending`) з перевіркою в адмінському API.
+
+Персонал для адмінки та POS (адмін `telegram_id` 900000001, офіціант 900000002 з PIN 4321) сідається у БД
+фікстурою `seeded_staff`, а токен адміна видає справжній `POST /admin/auth/telegram-widget` з підписом за `BOT_TOKEN`.
+Сід пише в БД, тому тести відмовляться запускатися, якщо ім'я бази не містить «e2e».
 
 Браузер герметичний: усе, крім `127.0.0.1`, недоступне (`--host-resolver-rules`), тож шрифти й картинки
 з інтернету результат не змінюють. Запити сайту до `/urban-bites/api/…` перенаправляються на API так,
@@ -37,16 +45,20 @@ BOT_TOKEN=123456:e2e-test-token SECRET_KEY=$(openssl rand -hex 32) REDIS_URL=red
   python -m uvicorn src.main:app --port 8000 &
 cd ..
 
-# 4. Сайт
-cd web-shop && npm ci && BRAND=pizza npm run build && npx vite preview --host 127.0.0.1 --port 4175 &
+# 4. Сайт закладу, адмінка і POS
+(cd web-shop && npm ci && BRAND=pizza npm run build && npx vite preview --host 127.0.0.1 --port 4175) &
+(cd web-admin && npm ci && npm run build && npx vite preview --host 127.0.0.1 --port 4178) &
+(cd web-pos && npm ci && npm run build && npx vite preview --host 127.0.0.1 --port 4177) &
 
 # 5. Тести
 pip install -r e2e/requirements.txt && playwright install chromium
-E2E_EXPECT_REDIS=1 pytest e2e
+BOT_TOKEN=123456:e2e-test-token E2E_EXPECT_REDIS=1 pytest e2e   # DATABASE_URL із кроку 2 уже заданий
 ```
 
 Змінні: `E2E_API_URL` (типово `http://127.0.0.1:8000/api`), `E2E_SHOP_URL`
-(типово `http://127.0.0.1:4175/urban-bites/restaurants/`), `E2E_EXPECT_REDIS=1` вмикає тест
-ліміту замовлень. Між прогонами з увімкненими лімітами чистьте Redis: `docker exec e2e-redis redis-cli flushall`.
+(типово `http://127.0.0.1:4175/urban-bites/restaurants/`), `E2E_ADMIN_URL`
+(`http://127.0.0.1:4178/urban-bites/admin/`), `E2E_POS_URL` (`http://127.0.0.1:4177/urban-bites/pos/`),
+`E2E_DATABASE_URL` (або `DATABASE_URL`) і `BOT_TOKEN` — база й токен бота, з якими запущено API
+(PIN і токени підписуються ними), `E2E_EXPECT_REDIS=1` вмикає тест ліміту замовлень. Один прогін створює ~8 замовлень з одного IP, тож після кількох прогонів поспіль (ліміт `ORDER_LIMIT_PER_IP`, вікно 10 хв) чистьте Redis: `docker exec e2e-redis redis-cli flushall`.
 
 У CI цей набір запускає job «E2E» (`.github/workflows/ci.yml`).
