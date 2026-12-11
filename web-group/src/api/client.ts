@@ -110,8 +110,10 @@ export async function fetchWebProfile(params: {
   phone?: string | null;
 }): Promise<UserOut | null> {
   const parts: string[] = [];
+  // Номер міг змінитися на сервері (підтвердження в боті), тож за наявності
+  // telegram_id застарілий локальний номер не передаємо — інакше сервер відповість 403.
   if (params.telegram_id) parts.push(`telegram_id=${params.telegram_id}`);
-  if (params.phone) parts.push(`phone=${encodeURIComponent(params.phone)}`);
+  else if (params.phone) parts.push(`phone=${encodeURIComponent(params.phone)}`);
   if (parts.length === 0) return null;
 
   const hadToken = Boolean(getAuthToken());
@@ -144,25 +146,6 @@ export async function updateWebProfile(payload: WebProfileUpdatePayload): Promis
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.detail || "Не вдалося зберегти профіль на сервері");
-  }
-  return res.json();
-}
-
-export async function authPhoneLogin(payload: {
-  phone: string;
-  full_name?: string;
-  telegram_id?: number | null;
-}): Promise<UserOut> {
-  const res = await fetch(`${API_BASE}/auth/phone-login`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || "Не вдалося увійти за номером телефону");
   }
   return res.json();
 }

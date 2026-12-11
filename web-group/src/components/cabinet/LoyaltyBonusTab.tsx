@@ -142,7 +142,7 @@ export function LoyaltyBonusTab({ bonuses, phone, clientCode, telegramId }: Loya
             <span className="text-xl shrink-0">🎁</span>
             <div>
               <strong className="text-white block">50 вітальних бонусів</strong>
-              Миттєве нарахування 50 бонусів кожному новому учаснику при першому вході.
+              Одноразово, коли учасник підтверджує свій номер у нашому Telegram-боті.
             </div>
           </div>
 

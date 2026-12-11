@@ -51,14 +51,6 @@ export interface TelegramWidgetAuthPayload {
   hash: string;
 }
 
-export interface PhoneLoginPayload {
-  phone: string;
-  full_name?: string | null;
-  first_name?: string | null;
-  last_name?: string | null;
-  telegram_id?: number | null;
-}
-
 export interface WebProfileUpdatePayload {
   telegram_id?: number | null;
   phone?: string | null;
@@ -97,14 +89,13 @@ export interface SavedCustomer {
   apartment: string;
 }
 
+/**
+ * Клієнт увійшов, лише якщо має токен сесії від сервера (вхід через Telegram).
+ * Номер телефону чи telegram_id у локальному профілі нічого не доводять: їх може
+ * вписати будь-хто. Без токена це гість, у якого збережено контакти для оформлення.
+ */
 export function isUserAuthenticated(profile: UserProfile | null | undefined): boolean {
-  if (!profile) return false;
-  return Boolean(
-    profile.isAuthenticated ||
-    profile.telegram_id ||
-    (profile.is_phone_verified && profile.phone) ||
-    (profile.phone && profile.phone.length >= 10)
-  );
+  return Boolean(profile?.auth_token);
 }
 
 export function getSharedCookie(name: string): string | null {

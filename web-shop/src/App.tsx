@@ -104,18 +104,17 @@ export function App() {
             street: "",
             house: "",
             apartment: "",
-            bonuses: 50,
-            isAuthenticated: true,
+            bonuses: 0,
+            auth_token: getSharedCookie("urban_auth_token"),
           };
         }
       }
 
       if (savedUser && isUserAuthenticated(savedUser)) {
-        const isVerified = Boolean(savedUser.is_phone_verified || savedUser.telegram_id);
         const initialUser: UserProfile = {
           ...savedUser,
-          is_phone_verified: isVerified,
-          bonuses: savedUser.bonuses ?? 50,
+          is_phone_verified: Boolean(savedUser.is_phone_verified),
+          bonuses: savedUser.bonuses ?? 0,
         };
         setUserProfile(initialUser);
         if (savedUser.name) {
@@ -141,16 +140,13 @@ export function App() {
                   last_name: serverUser.last_name || prev?.last_name,
                   phone: serverUser.phone || prev?.phone || savedUser.phone,
                   telegram_id: serverUser.telegram_id || prev?.telegram_id || savedUser.telegram_id,
-                  is_phone_verified:
-                    serverUser.is_phone_verified ||
-                    Boolean(serverUser.telegram_id) ||
-                    Boolean(prev?.telegram_id),
+                  is_phone_verified: serverUser.is_phone_verified,
                   street: prev?.street || serverUser.street || parsedAddr.street,
                   house: prev?.house || serverUser.house || parsedAddr.house,
                   apartment: prev?.apartment || serverUser.apartment || parsedAddr.apartment,
                   additional_address: prev?.additional_address || serverUser.additional_address || "",
                   client_code: serverUser.client_code || prev?.client_code,
-                  bonuses: serverUser.bonus_balance ?? prev?.bonuses ?? 50,
+                  bonuses: serverUser.bonus_balance ?? prev?.bonuses ?? 0,
                   auth_token: serverUser.auth_token || prev?.auth_token || savedUser.auth_token,
                 };
                 saveSharedProfile(synced);
@@ -440,6 +436,11 @@ export function App() {
         isAuthenticated={isAuthenticated}
         authReason={authReason}
         onAuthSuccess={handleAuthSuccess}
+        onGuestCheckout={() => {
+          setPendingCheckoutAfterAuth(false);
+          setIsCabinetOpen(false);
+          setIsCheckoutOpen(true);
+        }}
         onProfileUpdated={handleProfileUpdated}
         brandTitle={brand.name}
         locationSubtitle={`${brand.name} • м. ${brand.address.city}`}
