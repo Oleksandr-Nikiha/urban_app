@@ -300,7 +300,7 @@ async def create_pos_order(
     if settings.bot_token and settings.manager_chat_id:
         background_tasks.add_task(
             send_telegram_message,
-            token=settings.bot_token,
+            bot_token=settings.bot_token,
             chat_id=settings.manager_chat_id,
             text=tg_text,
         )
@@ -558,7 +558,7 @@ async def add_items_to_pos_order(
     if settings.bot_token and settings.manager_chat_id:
         background_tasks.add_task(
             send_telegram_message,
-            token=settings.bot_token,
+            bot_token=settings.bot_token,
             chat_id=settings.manager_chat_id,
             text=tg_text,
         )
@@ -678,7 +678,7 @@ async def close_pos_table_order(
     if settings.bot_token and settings.manager_chat_id:
         background_tasks.add_task(
             send_telegram_message,
-            token=settings.bot_token,
+            bot_token=settings.bot_token,
             chat_id=settings.manager_chat_id,
             text=tg_text,
         )
@@ -968,7 +968,7 @@ async def cancel_pos_order(
     if settings.bot_token and settings.manager_chat_id:
         background_tasks.add_task(
             send_telegram_message,
-            token=settings.bot_token,
+            bot_token=settings.bot_token,
             chat_id=settings.manager_chat_id,
             text=tg_text,
         )

@@ -289,7 +289,7 @@ async def close_shift(
     if settings.bot_token and settings.manager_chat_id:
         background_tasks.add_task(
             send_telegram_message,
-            token=settings.bot_token,
+            bot_token=settings.bot_token,
             chat_id=settings.manager_chat_id,
             text=tg_text,
         )
