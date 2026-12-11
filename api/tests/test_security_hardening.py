@@ -462,3 +462,59 @@ class TestPosCancelApproval:
             )
         assert res.status_code == 200
         assert res.json()["reason"] == "Гість пішов (погодив: Олена)"
+
+
+class TestPosTelegramNotifications:
+    """POS-сповіщення в групу мають викликати send_telegram_message з правильними аргументами.
+
+    Раніше виклики передавали token= замість bot_token=: стара Starlette ковтала TypeError
+    у фоновій задачі, і повідомлення про скасування, дозамовлення та закриття зміни не надходили.
+    """
+
+    def test_all_pos_calls_match_signature(self):
+        import ast
+        import inspect
+        from pathlib import Path
+
+        from src.services.telegram_client import send_telegram_message
+
+        allowed = set(inspect.signature(send_telegram_message).parameters)
+        pos_dir = Path(__file__).resolve().parents[1] / "src" / "routers" / "pos"
+        found = 0
+        for path in pos_dir.glob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                # background_tasks.add_task(send_telegram_message, key=...)
+                if (
+                    isinstance(node, ast.Call)
+                    and node.args
+                    and isinstance(node.args[0], ast.Name)
+                    and node.args[0].id == "send_telegram_message"
+                ):
+                    found += 1
+                    bad = {kw.arg for kw in node.keywords} - allowed
+                    assert not bad, f"{path.name}:{node.lineno} — невідомі аргументи {bad}"
+        assert found >= 5
+
+    async def test_cancel_sends_group_message(self, async_client, mock_db_conn):
+        from unittest.mock import AsyncMock
+
+        approver = _staff_row("manager", id=8, staff_name="Олена", pin_code=hash_password("4321"))
+        TestPosCancelApproval._db(mock_db_conn, approver)
+        sender = AsyncMock(return_value=True)
+        with (
+            patch("src.db.redis.get_redis", return_value=FakeRedis()),
+            patch("src.routers.pos.orders.send_telegram_message", sender),
+            patch("src.routers.pos.orders.get_settings") as gs,
+        ):
+            gs.return_value.bot_token = "123:abc"
+            gs.return_value.manager_chat_id = -100
+            res = await async_client.post(
+                "/api/pos/orders/5/cancel",
+                json={"reason": "Гість пішов", "approver_staff_id": 8, "approver_pin": "4321"},
+            )
+        assert res.status_code == 200
+        sender.assert_awaited_once()
+        kwargs = sender.await_args.kwargs
+        assert kwargs["bot_token"] == "123:abc" and kwargs["chat_id"] == -100
+        assert "Погодив" in kwargs["text"] and "Олена" in kwargs["text"]

@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Rate Limiting та 245 автотестів (100% green).
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Rate Limiting та 247 автотестів (100% green).
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -445,7 +445,7 @@ curl -s -X POST localhost:8010/api/cart/items \
 ruff check api bot                                    # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
 python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 245 автотестів (pytest.ini)
+pytest                                                # запуск 247 автотестів (pytest.ini)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile # синтаксис caddy
