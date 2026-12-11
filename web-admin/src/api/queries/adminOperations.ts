@@ -70,6 +70,23 @@ export function useUpdateManager() {
   });
 }
 
+/** Завершити всі сесії співробітника (адмінка та POS) на всіх пристроях. */
+export function useRevokeManagerSessions() {
+  return useMutation({
+    mutationFn: (managerId: number) =>
+      api.post<{ status: string; message: string }>(
+        `/admin/managers/${managerId}/revoke-sessions`,
+      ),
+  });
+}
+
+/** «Вийти на всіх пристроях» для поточного співробітника. */
+export function useLogoutAllDevices() {
+  return useMutation({
+    mutationFn: () => api.post<{ status: string }>("/admin/me/logout-all"),
+  });
+}
+
 export function useDeleteManager() {
   const qc = useQueryClient();
   return useMutation({

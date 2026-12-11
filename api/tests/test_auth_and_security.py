@@ -15,6 +15,7 @@ from src.auth.admin_token import (
 from src.auth.deps import get_current_user, get_init_data, require_telegram_or_staff
 from src.auth.telegram_init_data import validate_init_data
 from src.auth.telegram_widget import validate_telegram_widget_data
+from src.config import get_settings
 from tests.conftest import build_test_init_data
 
 
@@ -138,7 +139,7 @@ class TestUserTokenSecurity:
     def test_create_and_verify_user_token_success(self, test_bot_token):
         user_id = 42
         token = create_user_token(user_id=user_id, secret_key=test_bot_token, days=7)
-        assert token.startswith("u1.42.")
+        assert token.startswith("u2.42.0.")
         verified_id = verify_user_token(token, secret_key=test_bot_token)
         assert verified_id == user_id
 
@@ -166,7 +167,7 @@ class TestAuthDependencies:
 
     async def test_require_telegram_or_staff_blocks_unauthorized(self, test_bot_token):
         """Прямий доступ без заголовків викликає 403 (SEC-5)."""
-        settings_mock = type("SettingsStub", (), {"bot_token": test_bot_token})()
+        settings_mock = get_settings()
         with pytest.raises(HTTPException) as exc_info:
             await require_telegram_or_staff(
                 init_data_raw=None,
@@ -178,7 +179,7 @@ class TestAuthDependencies:
 
     async def test_require_telegram_or_staff_allows_valid_init_data(self, test_bot_token):
         valid_raw = build_test_init_data(bot_token=test_bot_token)
-        settings_mock = type("SettingsStub", (), {"bot_token": test_bot_token})()
+        settings_mock = get_settings()
         allowed = await require_telegram_or_staff(
             init_data_raw=valid_raw,
             admin_token_raw=None,
@@ -188,7 +189,7 @@ class TestAuthDependencies:
 
     async def test_require_telegram_or_staff_allows_admin_token(self, test_bot_token):
         admin_token = create_admin_token(telegram_id=999, secret_key=test_bot_token)
-        settings_mock = type("SettingsStub", (), {"bot_token": test_bot_token})()
+        settings_mock = get_settings()
         allowed = await require_telegram_or_staff(
             init_data_raw=None,
             admin_token_raw=admin_token,
@@ -200,7 +201,7 @@ class TestAuthDependencies:
         self, test_bot_token, mock_db_pool, mock_db_conn
     ):
         valid_raw = build_test_init_data(user_id=55555, bot_token=test_bot_token)
-        settings_mock = type("SettingsStub", (), {"bot_token": test_bot_token})()
+        settings_mock = get_settings()
         mock_db_conn.fetchrow.return_value = None
 
         with pytest.raises(HTTPException) as exc_info:
@@ -254,22 +255,25 @@ class TestSecurityVulnerabilityFixes:
         import uuid
         from datetime import datetime, timedelta
 
+        from src.auth.admin_token import parse_admin_token
+
         session_id = uuid.uuid4()
-        mock_db_conn.fetchrow.return_value = {
-            "status": "approved",
-            "token": "v1.12345.9999999.testsignature",
-            "expires_at": datetime.now(UTC) + timedelta(minutes=5),
-        }
+        mock_db_conn.fetchrow.side_effect = [
+            {"status": "approved", "expires_at": datetime.now(UTC) + timedelta(minutes=5)},
+            {"telegram_id": 12345, "token_version": 3},
+        ]
 
         response = await async_client.get(f"/api/admin/auth/session/{session_id}")
         assert response.status_code == 200
         assert response.json()["status"] == "approved"
-        assert response.json()["token"] == "v1.12345.9999999.testsignature"
+        # Токен видає API (а не бот) з версією співробітника з БД.
+        claims = parse_admin_token(response.json()["token"], get_settings().token_signing_key())
+        assert (claims.subject_id, claims.version) == (12345, 3)
 
-        # Перевіряємо, що було виконано запит UPDATE admin_auth_sessions SET status = 'consumed'
-        mock_db_conn.execute.assert_called_once()
-        call_sql = mock_db_conn.execute.call_args[0][0]
-        assert "consumed" in call_sql
+        # Сесія атомарно позначається 'consumed' тим самим UPDATE, що забирає telegram_id
+        claim_sql = mock_db_conn.fetchrow.call_args_list[1][0][0]
+        assert "consumed" in claim_sql and "m.is_active = true" in claim_sql
+        mock_db_conn.execute.assert_not_called()
 
     async def test_telegram_client_send_message_success(self):
         """Захист SEC-02: асинхронне надсилання через httpx без блокування пулу потоків."""
@@ -665,7 +669,7 @@ class TestSecurityVulnerabilityFixes:
         from src.auth.admin_token import create_staff_token, verify_staff_token
 
         token = create_staff_token(staff_id=42, secret_key=test_bot_token, days=7)
-        assert token.startswith("s1.42.")
+        assert token.startswith("s2.42.0.")
 
         # Валідна перевірка
         staff_id = verify_staff_token(token, secret_key=test_bot_token)
@@ -688,7 +692,7 @@ class TestSecurityVulnerabilityFixes:
     async def test_pos_pin_auth_with_pbkdf2_hash(
         self, async_client, mock_db_conn, test_bot_token
     ):
-        """Вхід за PIN-кодом перевіряє PBKDF2 хеш і видає підписаний s1-токен."""
+        """Вхід за PIN-кодом перевіряє PBKDF2 хеш і видає підписаний s2-токен."""
         from src.auth.admin_token import verify_staff_token
         from src.auth.password import hash_password
 
@@ -700,6 +704,7 @@ class TestSecurityVulnerabilityFixes:
             "location_id": 1,
             "pin_code": hashed_pin,
             "telegram_id": None,
+            "token_version": 3,
             "location_name": "Urban Pizza",
         }
 
@@ -709,7 +714,7 @@ class TestSecurityVulnerabilityFixes:
         )
         assert res.status_code == 200
         data = res.json()
-        assert data["token"].startswith("s1.2.")
+        assert data["token"].startswith("s2.2.3.")
         assert data["staff"]["staff_name"] == "Іван Офіціант"
 
         # Перевіряємо валідність виданого токена
@@ -804,7 +809,7 @@ class TestSecurityVulnerabilityFixes:
         assert res_ok.status_code == 200
         data = res_ok.json()
         assert data["auth_token"] is not None
-        assert data["auth_token"].startswith("u1.101.")
+        assert data["auth_token"].startswith("u2.101.0.")
 
     async def test_web_order_bonus_theft_rejected_without_matching_auth(
         self, async_client, mock_db_conn

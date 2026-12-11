@@ -52,7 +52,7 @@ class WebAuthService:
         existing = await conn.fetchrow(
             """
             SELECT id, telegram_id, full_name, first_name, last_name, phone,
-                   delivery_address, additional_address, is_phone_verified, bonus_balance
+                   delivery_address, additional_address, is_phone_verified, bonus_balance, token_version
             FROM users
             WHERE telegram_id = $1
             """,
@@ -87,7 +87,7 @@ class WebAuthService:
             existing = await conn.fetchrow(
                 """
                 SELECT id, telegram_id, full_name, first_name, last_name, phone,
-                       delivery_address, additional_address, is_phone_verified, bonus_balance
+                       delivery_address, additional_address, is_phone_verified, bonus_balance, token_version
                 FROM users
                 WHERE telegram_id = $1
                 """,
@@ -104,7 +104,7 @@ class WebAuthService:
             )
             VALUES ($1, $2, $3, $4, '', true, 50)
             RETURNING id, telegram_id, full_name, first_name, last_name, phone,
-                      delivery_address, additional_address, is_phone_verified, bonus_balance
+                      delivery_address, additional_address, is_phone_verified, bonus_balance, token_version
             """,
             telegram_id,
             full_name,
@@ -156,7 +156,7 @@ class WebAuthService:
         existing = await conn.fetchrow(
             """
             SELECT id, telegram_id, full_name, first_name, last_name, phone,
-                   delivery_address, additional_address, is_phone_verified, bonus_balance,
+                   delivery_address, additional_address, is_phone_verified, bonus_balance, token_version,
                    password_hash, phone_code, phone_code_expires_at
             FROM users
             WHERE phone = $1 OR phone = $2
@@ -229,7 +229,7 @@ class WebAuthService:
                 existing = await conn.fetchrow(
                     """
                     SELECT id, telegram_id, full_name, first_name, last_name, phone,
-                           delivery_address, additional_address, is_phone_verified, bonus_balance
+                           delivery_address, additional_address, is_phone_verified, bonus_balance, token_version
                     FROM users
                     WHERE id = $1
                     """,
@@ -248,7 +248,7 @@ class WebAuthService:
             )
             VALUES (NULL, $1, $2, $3, $4, false, 50, $5)
             RETURNING id, telegram_id, full_name, first_name, last_name, phone,
-                      delivery_address, additional_address, is_phone_verified, bonus_balance
+                      delivery_address, additional_address, is_phone_verified, bonus_balance, token_version
             """,
             full_name or f"Клієнт {get_settings().loyalty_name}",
             first_name,
@@ -389,7 +389,7 @@ class WebAuthService:
                 updated_at = now()
             WHERE id = $12
             RETURNING id, telegram_id, full_name, first_name, last_name, phone,
-                      delivery_address, additional_address, is_phone_verified, bonus_balance,
+                      delivery_address, additional_address, is_phone_verified, bonus_balance, token_version,
                       city, street, house, floor, apartment
             """,
             norm_phone,

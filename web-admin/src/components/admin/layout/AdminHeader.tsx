@@ -7,6 +7,7 @@ interface AdminHeaderProps {
   isTelegram: boolean;
   onGoToMenu: () => void;
   onLogout: () => void;
+  onLogoutAll: () => void;
 }
 
 export function AdminHeader({
@@ -16,6 +17,7 @@ export function AdminHeader({
   isTelegram,
   onGoToMenu,
   onLogout,
+  onLogoutAll,
 }: AdminHeaderProps) {
   const getTabTitle = (tab: AdminTab) => {
     switch (tab) {
@@ -65,6 +67,13 @@ export function AdminHeader({
             <span>До меню ресторану</span>
           </button>
         )}
+        <button
+          onClick={onLogoutAll}
+          className="rounded-xl px-3 py-1.5 text-xs font-medium opacity-60 hover:opacity-100 hover:bg-[var(--app-surface-2)] transition-colors"
+          title="Завершити сесії адмінки та каси на всіх пристроях"
+        >
+          Вийти всюди
+        </button>
         <button
           onClick={onLogout}
           className="rounded-xl px-3 py-1.5 text-xs font-medium text-rose-500 hover:bg-rose-500/10 transition-colors"

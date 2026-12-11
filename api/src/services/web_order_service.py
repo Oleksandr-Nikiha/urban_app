@@ -402,11 +402,7 @@ async def create_web_order(
     from src.config import get_settings
 
     settings = get_settings()
-    tracking_tok = (
-        create_order_tracking_token(order_id, settings.bot_token)
-        if settings.bot_token
-        else None
-    )
+    tracking_tok = create_order_tracking_token(order_id, settings.token_signing_key())
 
     order_out = OrderOut(
         id=order_id,

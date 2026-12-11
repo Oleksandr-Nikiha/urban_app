@@ -8,7 +8,7 @@ import {
   isStartParamConsumed,
   markStartParamConsumed,
 } from "@/telegram/env";
-import { useAdminMe, useLocations } from "@/api/queries";
+import { useAdminMe, useLocations, useLogoutAllDevices } from "@/api/queries";
 import { ErrorBox, Spinner } from "@/components/ui";
 import { useBackButton } from "@/hooks/useBackButton";
 import { AdminSidebar } from "@/components/admin/layout/AdminSidebar";
@@ -27,6 +27,7 @@ export function AdminPage() {
 
   const { data: adminMe, isPending: mePending, error: meError } = useAdminMe();
   const { data: locations = [] } = useLocations();
+  const logoutAll = useLogoutAllDevices();
 
   const [searchParams, setSearchParams] = useSearchParams();
   const rawOrderId = searchParams.get("order_id") || searchParams.get("edit_order");
@@ -93,6 +94,24 @@ export function AdminPage() {
   const handleLogout = () => {
     removeAdminToken();
     navigate("/login", { replace: true });
+  };
+
+  // Завершує всі сесії співробітника (адмінка та POS) на всіх пристроях, включно з цим.
+  const handleLogoutAll = () => {
+    if (
+      !window.confirm(
+        "Вийти з адмінки та каси на всіх пристроях? Увійти доведеться заново.",
+      )
+    ) {
+      return;
+    }
+    logoutAll.mutate(undefined, {
+      onSuccess: () => {
+        if (isTg) window.alert("Сесії на всіх інших пристроях завершено.");
+        else handleLogout();
+      },
+      onError: (e) => window.alert(e.message),
+    });
   };
 
   const handleGoToMenu = () => {
@@ -170,6 +189,7 @@ export function AdminPage() {
           isTelegram={isTg}
           onGoToMenu={handleGoToMenu}
           onLogout={handleLogout}
+          onLogoutAll={handleLogoutAll}
         />
 
         {/* Мобільна навігація */}
@@ -201,6 +221,7 @@ export function AdminPage() {
           onCloseEditingOrder={handleCloseEditingOrder}
           onGoToMenu={handleGoToMenu}
           onLogout={handleLogout}
+          onLogoutAll={handleLogoutAll}
         />
       </main>
     </div>

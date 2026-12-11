@@ -2,7 +2,13 @@ import asyncpg
 from fastapi import Depends, HTTPException, status
 from fastapi.security import APIKeyHeader
 
-from src.auth.admin_token import verify_admin_token
+from src.auth.admin_token import (
+    parse_admin_token,
+    parse_staff_token,
+    parse_user_token,
+    token_kind,
+    verify_admin_token,
+)
 from src.auth.telegram_init_data import validate_init_data
 from src.config import get_settings
 from src.db.connection import get_pool
@@ -40,14 +46,26 @@ auth_header = APIKeyHeader(
 )
 
 
+SESSION_REVOKED_DETAIL = "Сесію завершено. Увійдіть знову."
+
+
 def _get_fallback_tokens(settings) -> list[str]:
-    fn = getattr(settings, "fallback_bot_token_list", None)
-    if callable(fn):
-        return fn()
-    raw = getattr(settings, "fallback_bot_tokens", "")
-    if isinstance(raw, str) and raw:
-        return [t.strip() for t in raw.split(",") if t.strip()]
-    return []
+    """Резервні токени бота — лише для перевірки Telegram initData."""
+    return settings.fallback_bot_token_list()
+
+
+def _signing_keys(settings) -> tuple[str, list[str]]:
+    """Ключ і резервні ключі для підписаних токенів сесій (v2/u2/s2)."""
+    return settings.token_signing_key(), settings.token_fallback_keys()
+
+
+def _validate_init_data(init_data_raw: str, settings) -> dict:
+    return validate_init_data(
+        init_data=init_data_raw,
+        bot_token=settings.bot_token,
+        fallback_tokens=_get_fallback_tokens(settings),
+        max_age_seconds=settings.init_data_max_age_seconds,
+    )
 
 
 async def get_init_data(
@@ -64,11 +82,7 @@ async def get_init_data(
         )
 
     try:
-        return validate_init_data(
-            init_data=init_data_raw,
-            bot_token=settings.bot_token,
-            fallback_tokens=_get_fallback_tokens(settings),
-        )
+        return _validate_init_data(init_data_raw, settings)
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail=f"Помилка авторизації: {e}"
@@ -85,21 +99,14 @@ async def require_telegram_or_staff(
     або для персоналу закладу з валідним токеном адміністратора.
     Усі запити в обхід Telegram без токена персоналу блокуються.
     """
-    fallback_tokens = _get_fallback_tokens(settings)
     if admin_token_raw:
-        telegram_id = verify_admin_token(
-            admin_token_raw, settings.bot_token, fallback_tokens
-        )
+        telegram_id = verify_admin_token(admin_token_raw, *_signing_keys(settings))
         if telegram_id:
             return True
 
     if init_data_raw:
         try:
-            validate_init_data(
-                init_data=init_data_raw,
-                bot_token=settings.bot_token,
-                fallback_tokens=fallback_tokens,
-            )
+            _validate_init_data(init_data_raw, settings)
             return True
         except ValueError:
             pass
@@ -122,33 +129,32 @@ async def get_current_user(
     Авторизує користувача через X-Admin-Token, X-Telegram-Init-Data,
     X-Auth-Token або Bearer токен. Повертає запис користувача з бази даних.
     """
-    fallback_tokens = _get_fallback_tokens(settings)
+    signing_keys = _signing_keys(settings)
 
     # Підтримка Authorization: Bearer <token>
     staff_token_raw = None
     if isinstance(bearer_raw, str) and bearer_raw.startswith("Bearer "):
         bearer_token = bearer_raw[7:].strip()
-        if bearer_token.startswith("u1."):
+        kind = token_kind(bearer_token)
+        if kind == "user":
             user_token_raw = bearer_token
-        elif bearer_token.startswith("v1."):
+        elif kind == "admin":
             admin_token_raw = bearer_token
-        elif bearer_token.startswith("s1."):
+        elif kind == "staff":
             staff_token_raw = bearer_token
-    elif isinstance(admin_token_raw, str) and admin_token_raw.startswith("s1."):
+    elif token_kind(admin_token_raw) == "staff":
         staff_token_raw = admin_token_raw
+        admin_token_raw = None
 
-    # 0. Токен співробітника POS (s1.staff_id...)
+    # 0. Токен співробітника POS (s2.staff_id...)
     if isinstance(staff_token_raw, str):
-        from src.auth.admin_token import verify_staff_token
-
-        staff_id = verify_staff_token(
-            staff_token_raw, settings.bot_token, fallback_tokens
-        )
-        if staff_id:
+        claims = parse_staff_token(staff_token_raw, *signing_keys)
+        if claims:
             async with pool.acquire() as conn:
                 staff_row = await conn.fetchrow(
                     """
                     SELECT m.id AS manager_id, m.id, m.telegram_id, m.role, m.location_id, m.is_active,
+                           m.token_version,
                            COALESCE(m.staff_name, u.first_name, 'Співробітник') AS staff_name,
                            l.name AS location_name,
                            COALESCE(u.full_name, m.staff_name, 'Співробітник') AS full_name,
@@ -158,7 +164,11 @@ async def get_current_user(
                     LEFT JOIN locations l ON l.id = m.location_id
                     WHERE m.id = $1 AND m.is_active = true
                     """,
-                    staff_id,
+                    claims.subject_id,
+                )
+            if staff_row and staff_row["token_version"] != claims.version:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED, detail=SESSION_REVOKED_DETAIL
                 )
             if staff_row:
                 return staff_row
@@ -171,25 +181,32 @@ async def get_current_user(
             detail="Недійсний або прострочений токен персоналу",
         )
 
-    # 1. Токен користувача веб-додатку (u1.user_id...)
+    # 1. Токен користувача веб-додатку (u2.user_id...)
     if isinstance(user_token_raw, str):
-        from src.auth.admin_token import verify_user_token
-
-        user_id = verify_user_token(
-            user_token_raw, settings.bot_token, fallback_tokens
-        )
-        if user_id:
+        claims = parse_user_token(user_token_raw, *signing_keys)
+        if claims:
             async with pool.acquire() as conn:
-                user_row = await conn.fetchrow("SELECT * FROM users WHERE id = $1", user_id)
-            if user_row:
+                user_row = await conn.fetchrow(
+                    "SELECT * FROM users WHERE id = $1", claims.subject_id
+                )
+            if user_row and user_row["token_version"] == claims.version:
                 return user_row
 
-    # 2. Токен адміністратора (v1.telegram_id...)
+    # 2. Токен адміністратора (v2.telegram_id...)
     telegram_id: int | None = None
     if isinstance(admin_token_raw, str):
-        telegram_id = verify_admin_token(
-            admin_token_raw, settings.bot_token, fallback_tokens
-        )
+        admin_claims = parse_admin_token(admin_token_raw, *signing_keys)
+        if admin_claims:
+            async with pool.acquire() as conn:
+                staff_version = await conn.fetchval(
+                    "SELECT token_version FROM managers WHERE telegram_id = $1 AND is_active = true",
+                    admin_claims.subject_id,
+                )
+            if staff_version != admin_claims.version:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED, detail=SESSION_REVOKED_DETAIL
+                )
+            telegram_id = admin_claims.subject_id
         if not telegram_id and not init_data_raw:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -197,11 +214,7 @@ async def get_current_user(
             )
     elif isinstance(init_data_raw, str):
         try:
-            init_data = validate_init_data(
-                init_data=init_data_raw,
-                bot_token=settings.bot_token,
-                fallback_tokens=fallback_tokens,
-            )
+            init_data = _validate_init_data(init_data_raw, settings)
             user_data = init_data.get("user", {})
             telegram_id = user_data.get("id")
         except ValueError as e:

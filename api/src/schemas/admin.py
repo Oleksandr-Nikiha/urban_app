@@ -29,7 +29,7 @@ class ManagerUpdateIn(BaseModel):
 
 class ManagerOut(BaseModel):
     id: int
-    telegram_id: int
+    telegram_id: int | None = None
     full_name: str
     phone: str
     role: str

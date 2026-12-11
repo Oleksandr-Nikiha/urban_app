@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends
 
-from src.auth.deps import get_current_user
+from src.auth.deps import get_current_panel_staff, get_current_user
 from src.db.connection import get_pool
 from src.schemas.admin import AdminMeOut
 
@@ -37,3 +37,20 @@ async def get_admin_me(
         location_id=staff_row["location_id"],
         location_name=staff_row["location_name"],
     )
+
+
+@router.post("/me/logout-all")
+async def logout_all_staff_sessions(
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
+    pool: asyncpg.Pool = Depends(get_pool),
+):
+    """
+    «Вийти на всіх пристроях» для співробітника: недійсними стають усі його токени
+    адмін-панелі (v2.*) і POS-терміналу (s2.*), включно з поточним.
+    """
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE managers SET token_version = token_version + 1 WHERE id = $1",
+            staff["id"],
+        )
+    return {"status": "ok"}

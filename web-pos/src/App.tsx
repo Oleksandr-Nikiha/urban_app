@@ -8,6 +8,7 @@ import {
   fetchPosOrders,
   fetchStaffList,
   lookupCustomer,
+  onPosUnauthorized,
   setPosAuthToken,
   updateOrderStatus,
 } from "./api/client";
@@ -100,6 +101,13 @@ export function App() {
   };
 
   // 1. Initial staff load
+  // Сервер відхилив токен (сесію завершено адміном або минув строк) — блокуємо екран,
+  // працівник входить PIN-кодом заново.
+  useEffect(() => {
+    onPosUnauthorized(() => setIsLocked(true));
+    return () => onPosUnauthorized(null);
+  }, []);
+
   useEffect(() => {
     fetchStaffList()
       .then((list) => {

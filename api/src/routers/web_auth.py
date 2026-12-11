@@ -124,3 +124,28 @@ async def get_web_user_bonus_history(
             telegram_id=telegram_id,
             limit=limit,
         )
+
+
+@router.post("/logout-all")
+async def logout_all_devices(
+    user: asyncpg.Record = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_pool),
+):
+    """
+    «Вийти на всіх пристроях»: збільшує token_version, і всі видані раніше токени
+    цього облікового запису стають недійсними (клієнт — u2.*, POS-працівник — s2.* і v2.*).
+    Telegram initData не відкликається: його підписує Telegram, і він діє
+    INIT_DATA_MAX_AGE_SECONDS від відкриття Mini App.
+    """
+    async with pool.acquire() as conn:
+        if "manager_id" in user:
+            await conn.execute(
+                "UPDATE managers SET token_version = token_version + 1 WHERE id = $1",
+                user["manager_id"],
+            )
+        else:
+            await conn.execute(
+                "UPDATE users SET token_version = token_version + 1 WHERE id = $1",
+                user["id"],
+            )
+    return {"status": "ok"}

@@ -1,182 +1,150 @@
+"""Підписані токени сесій (HMAC-SHA256).
+
+Формати (усі поля — цілі числа, підпис — hex):
+    v2.{telegram_id}.{version}.{expires}.{sig}   адмін-панель (X-Admin-Token)
+    u2.{user_id}.{version}.{expires}.{sig}       клієнт веб-сайту (X-Auth-Token)
+    s2.{staff_id}.{version}.{expires}.{sig}      POS-термінал (вхід за PIN)
+    ot2.{order_id}.{expires}.{sig32}             публічне відстеження замовлення
+
+Ключ підпису — SECRET_KEY (див. Settings.token_signing_key), а не токен бота: витік
+BOT_TOKEN більше не дає підробити сесію. `version` порівнюється з
+managers.token_version (v2, s2) або users.token_version (u2) — збільшення версії
+в БД завершує всі видані раніше сесії. Тип токена входить у підпис, тож токен
+одного типу не можна видати за інший.
+"""
+
 import hashlib
 import hmac
 import time
+from typing import NamedTuple
+
+ADMIN_TOKEN_DAYS = 14
+USER_TOKEN_DAYS = 30
+STAFF_TOKEN_DAYS = 7
+TRACKING_TOKEN_DAYS = 30
+
+_PREFIX = {"admin": "v2", "user": "u2", "staff": "s2"}
+_KIND_BY_PREFIX = {prefix: kind for kind, prefix in _PREFIX.items()}
 
 
-def create_admin_token(telegram_id: int, secret_key: str, days: int = 30) -> str:
-    """
-    Генерує підписаний токен адміністратора на основі HMAC-SHA256.
-    Формат: v1.{telegram_id}.{expires_timestamp}.{signature}
-    """
-    expires_at = int(time.time()) + (days * 86400)
-    payload = f"{telegram_id}:{expires_at}"
-    signature = hmac.new(
-        secret_key.encode("utf-8"),
-        payload.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    return f"v1.{telegram_id}.{expires_at}.{signature}"
+class TokenClaims(NamedTuple):
+    subject_id: int
+    version: int
+    expires_at: int
+
+
+def _sign(key: str, payload: str) -> str:
+    return hmac.new(key.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _signature_matches(
+    payload: str, signature: str, secret_key: str, fallback_keys: list[str] | None, length: int
+) -> bool:
+    for key in [secret_key, *(fallback_keys or [])]:
+        if key and hmac.compare_digest(_sign(key, payload)[:length], signature):
+            return True
+    return False
+
+
+def token_kind(token: str | None) -> str | None:
+    """Тип токена за префіксом: 'admin', 'user', 'staff' або None. Підпис не перевіряє."""
+    if not isinstance(token, str):
+        return None
+    return _KIND_BY_PREFIX.get(token.split(".", 1)[0])
+
+
+def _create(kind: str, subject_id: int, secret_key: str, days: float, version: int) -> str:
+    expires_at = int(time.time() + days * 86400)
+    payload = f"{kind}:{subject_id}:{version}:{expires_at}"
+    return f"{_PREFIX[kind]}.{subject_id}.{version}.{expires_at}.{_sign(secret_key, payload)}"
+
+
+def _parse(
+    kind: str, token: str, secret_key: str, fallback_keys: list[str] | None
+) -> TokenClaims | None:
+    try:
+        prefix, subject, version, expires, signature = token.split(".")
+        if prefix != _PREFIX[kind]:
+            return None
+        claims = TokenClaims(int(subject), int(version), int(expires))
+    except (AttributeError, ValueError):
+        return None
+    if claims.expires_at < int(time.time()):
+        return None
+    payload = f"{kind}:{claims.subject_id}:{claims.version}:{claims.expires_at}"
+    if not _signature_matches(payload, signature, secret_key, fallback_keys, 64):
+        return None
+    return claims
+
+
+def create_admin_token(
+    telegram_id: int, secret_key: str, days: float = ADMIN_TOKEN_DAYS, version: int = 0
+) -> str:
+    """Токен адмін-панелі для співробітника з Telegram ID; version = managers.token_version."""
+    return _create("admin", telegram_id, secret_key, days, version)
+
+
+def parse_admin_token(
+    token: str, secret_key: str, fallback_keys: list[str] | None = None
+) -> TokenClaims | None:
+    return _parse("admin", token, secret_key, fallback_keys)
 
 
 def verify_admin_token(
     token: str, secret_key: str, fallback_keys: list[str] | None = None
 ) -> int | None:
-    """
-    Перевіряє підпис і строк дії токена.
-    Повертає telegram_id, якщо токен валідний, або None.
-    """
-    try:
-        parts = token.split(".")
-        if len(parts) != 4 or parts[0] != "v1":
-            return None
-
-        telegram_id = int(parts[1])
-        expires_at = int(parts[2])
-        signature = parts[3]
-
-        if expires_at < int(time.time()):
-            return None
-
-        payload = f"{telegram_id}:{expires_at}"
-        keys = [secret_key] + (fallback_keys or [])
-
-        for key in keys:
-            if not key:
-                continue
-            expected_sig = hmac.new(
-                key.encode("utf-8"),
-                payload.encode("utf-8"),
-                hashlib.sha256,
-            ).hexdigest()
-
-            if hmac.compare_digest(expected_sig, signature):
-                return telegram_id
-
-        return None
-    except Exception:
-        return None
+    """telegram_id, якщо підпис і строк дії правильні (версію перевіряє auth.deps)."""
+    claims = parse_admin_token(token, secret_key, fallback_keys)
+    return claims.subject_id if claims else None
 
 
-def create_user_token(user_id: int, secret_key: str, days: int = 30) -> str:
-    """
-    Генерує підписаний токен користувача веб-сайту на основі HMAC-SHA256.
-    Формат: u1.{user_id}.{expires_timestamp}.{signature}
-    """
-    expires_at = int(time.time()) + (days * 86400)
-    payload = f"user:{user_id}:{expires_at}"
-    signature = hmac.new(
-        secret_key.encode("utf-8"),
-        payload.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    return f"u1.{user_id}.{expires_at}.{signature}"
+def create_user_token(
+    user_id: int, secret_key: str, days: float = USER_TOKEN_DAYS, version: int = 0
+) -> str:
+    """Токен клієнта веб-сайту; version = users.token_version."""
+    return _create("user", user_id, secret_key, days, version)
+
+
+def parse_user_token(
+    token: str, secret_key: str, fallback_keys: list[str] | None = None
+) -> TokenClaims | None:
+    return _parse("user", token, secret_key, fallback_keys)
 
 
 def verify_user_token(
     token: str, secret_key: str, fallback_keys: list[str] | None = None
 ) -> int | None:
-    """
-    Перевіряє підпис і строк дії користувацького токена.
-    Повертає user_id, якщо токен валідний, або None.
-    """
-    try:
-        parts = token.split(".")
-        if len(parts) != 4 or parts[0] != "u1":
-            return None
-
-        user_id = int(parts[1])
-        expires_at = int(parts[2])
-        signature = parts[3]
-
-        if expires_at < int(time.time()):
-            return None
-
-        payload = f"user:{user_id}:{expires_at}"
-        keys = [secret_key] + (fallback_keys or [])
-
-        for key in keys:
-            if not key:
-                continue
-            expected_sig = hmac.new(
-                key.encode("utf-8"),
-                payload.encode("utf-8"),
-                hashlib.sha256,
-            ).hexdigest()
-
-            if hmac.compare_digest(expected_sig, signature):
-                return user_id
-
-        return None
-    except Exception:
-        return None
+    claims = parse_user_token(token, secret_key, fallback_keys)
+    return claims.subject_id if claims else None
 
 
-def create_staff_token(staff_id: int, secret_key: str, days: int = 7) -> str:
-    """
-    Генерує підписаний токен персоналу POS-терміналу на основі HMAC-SHA256.
-    Формат: s1.{staff_id}.{expires_timestamp}.{signature}
-    """
-    expires_at = int(time.time()) + (days * 86400)
-    payload = f"staff:{staff_id}:{expires_at}"
-    signature = hmac.new(
-        secret_key.encode("utf-8"),
-        payload.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    return f"s1.{staff_id}.{expires_at}.{signature}"
+def create_staff_token(
+    staff_id: int, secret_key: str, days: float = STAFF_TOKEN_DAYS, version: int = 0
+) -> str:
+    """Токен POS-терміналу для managers.id; version = managers.token_version."""
+    return _create("staff", staff_id, secret_key, days, version)
+
+
+def parse_staff_token(
+    token: str, secret_key: str, fallback_keys: list[str] | None = None
+) -> TokenClaims | None:
+    return _parse("staff", token, secret_key, fallback_keys)
 
 
 def verify_staff_token(
     token: str, secret_key: str, fallback_keys: list[str] | None = None
 ) -> int | None:
-    """
-    Перевіряє підпис і строк дії токена персоналу POS-терміналу.
-    Повертає staff_id (managers.id), якщо токен валідний, або None.
-    """
-    try:
-        parts = token.split(".")
-        if len(parts) != 4 or parts[0] != "s1":
-            return None
-
-        staff_id = int(parts[1])
-        expires_at = int(parts[2])
-        signature = parts[3]
-
-        if expires_at < int(time.time()):
-            return None
-
-        payload = f"staff:{staff_id}:{expires_at}"
-        keys = [secret_key] + (fallback_keys or [])
-
-        for key in keys:
-            if not key:
-                continue
-            expected_sig = hmac.new(
-                key.encode("utf-8"),
-                payload.encode("utf-8"),
-                hashlib.sha256,
-            ).hexdigest()
-
-            if hmac.compare_digest(expected_sig, signature):
-                return staff_id
-
-        return None
-    except Exception:
-        return None
+    claims = parse_staff_token(token, secret_key, fallback_keys)
+    return claims.subject_id if claims else None
 
 
-def create_order_tracking_token(order_id: int, secret_key: str) -> str:
-    """
-    Генерує підписаний токен відстеження замовлення для публічного сайту.
-    Формат: ot1.{order_id}.{signature}
-    """
-    payload = f"order_tracking:{order_id}"
-    signature = hmac.new(
-        secret_key.encode("utf-8"),
-        payload.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()[:32]
-    return f"ot1.{order_id}.{signature}"
+def create_order_tracking_token(
+    order_id: int, secret_key: str, days: float = TRACKING_TOKEN_DAYS
+) -> str:
+    """Токен публічного відстеження замовлення (ot2.*), діє `days` днів."""
+    expires_at = int(time.time() + days * 86400)
+    signature = _sign(secret_key, f"order_tracking:{order_id}:{expires_at}")[:32]
+    return f"ot2.{order_id}.{expires_at}.{signature}"
 
 
 def verify_order_tracking_token(
@@ -185,35 +153,15 @@ def verify_order_tracking_token(
     secret_key: str,
     fallback_keys: list[str] | None = None,
 ) -> bool:
-    """
-    Перевіряє валідність токена відстеження для конкретного номера замовлення.
-    """
+    """Чи дійсний токен відстеження саме для цього замовлення."""
     try:
-        parts = token.split(".")
-        if len(parts) != 3 or parts[0] != "ot1":
+        prefix, token_order_id, expires, signature = token.split(".")
+        if prefix != "ot2" or int(token_order_id) != order_id:
             return False
-
-        if int(parts[1]) != order_id:
-            return False
-
-        signature = parts[2]
-        payload = f"order_tracking:{order_id}"
-        keys = [secret_key] + (fallback_keys or [])
-
-        for key in keys:
-            if not key:
-                continue
-            expected_sig = hmac.new(
-                key.encode("utf-8"),
-                payload.encode("utf-8"),
-                hashlib.sha256,
-            ).hexdigest()[:32]
-
-            if hmac.compare_digest(expected_sig, signature):
-                return True
-
+        expires_at = int(expires)
+    except (AttributeError, ValueError):
         return False
-    except Exception:
+    if expires_at < int(time.time()):
         return False
-
-
+    payload = f"order_tracking:{order_id}:{expires_at}"
+    return _signature_matches(payload, signature, secret_key, fallback_keys, 32)

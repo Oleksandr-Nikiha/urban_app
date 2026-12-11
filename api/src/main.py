@@ -95,6 +95,11 @@ async def _catalog_notification_listener_task() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if not get_settings().secret_key:
+        logger.warning(
+            "SECRET_KEY не задано: токени сесій підписуються BOT_TOKEN. "
+            "Додайте SECRET_KEY у .env (openssl rand -hex 32)."
+        )
     await connect_db()
     await connect_redis()
     cleanup_task = asyncio.create_task(_periodic_cleanup_task())

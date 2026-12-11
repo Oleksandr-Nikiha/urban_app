@@ -16,7 +16,6 @@ from aiogram.types import (
     WebAppInfo,
 )
 
-from src.auth.admin_token import create_admin_token
 from src.config import get_settings
 from src.db.connection import (
     approve_admin_session,
@@ -167,9 +166,7 @@ async def handle_admin_login_decision(callback: CallbackQuery) -> None:
         )
         return
 
-    settings = get_settings()
-    token = create_admin_token(callback.from_user.id, settings.bot_token, days=30)
-    if await approve_admin_session(session_id, callback.from_user.id, token):
+    if await approve_admin_session(session_id, callback.from_user.id):
         role_title = "Головний адміністратор" if manager["role"] == "admin" else "Менеджер"
         await finish(
             "✅ <b>Вхід на комп'ютері підтверджено!</b>\n\n"

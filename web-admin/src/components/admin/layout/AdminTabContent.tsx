@@ -24,6 +24,7 @@ interface AdminTabContentProps {
   onCloseEditingOrder: () => void;
   onGoToMenu: () => void;
   onLogout: () => void;
+  onLogoutAll: () => void;
 }
 
 export function AdminTabContent({
@@ -37,6 +38,7 @@ export function AdminTabContent({
   onCloseEditingOrder,
   onGoToMenu,
   onLogout,
+  onLogoutAll,
 }: AdminTabContentProps) {
   return (
     <div className="mt-4 px-4 md:px-8 max-w-7xl pb-12">
@@ -112,6 +114,17 @@ export function AdminTabContent({
         >
           <span>🚪</span>
           <span>Вийти з акаунта адміна</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            haptic("light");
+            onLogoutAll();
+          }}
+          className="app-press w-full flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-200 transition-colors"
+        >
+          <span>🔒</span>
+          <span>Вийти на всіх пристроях</span>
         </button>
         {isTelegram && (
           <button

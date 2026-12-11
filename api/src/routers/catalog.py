@@ -1,8 +1,8 @@
 import asyncpg
 from fastapi import APIRouter, Depends, Header, Query
 
-from src.auth.admin_token import verify_admin_token, verify_staff_token
-from src.auth.deps import _get_fallback_tokens, admin_token_header
+from src.auth.admin_token import token_kind, verify_admin_token, verify_staff_token
+from src.auth.deps import admin_token_header
 from src.config import get_settings
 from src.db.connection import get_pool
 from src.middleware.rate_limiter import rate_limiter
@@ -24,11 +24,12 @@ def _is_valid_staff_token(token: str | None, settings) -> bool:
     """Перевіряє криптографічний підпис токена персоналу перед обходом кешу."""
     if not token or not isinstance(token, str):
         return False
-    fallback = _get_fallback_tokens(settings)
-    if token.startswith("v1."):
-        return verify_admin_token(token, settings.bot_token, fallback) is not None
-    if token.startswith("s1."):
-        return verify_staff_token(token, settings.bot_token, fallback) is not None
+    keys = (settings.token_signing_key(), settings.token_fallback_keys())
+    kind = token_kind(token)
+    if kind == "admin":
+        return verify_admin_token(token, *keys) is not None
+    if kind == "staff":
+        return verify_staff_token(token, *keys) is not None
     return False
 
 

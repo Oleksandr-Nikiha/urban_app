@@ -55,6 +55,7 @@ for a in "${apps[@]}"; do
 done
 
 TOKEN=$(grep '^BOT_TOKEN=' .env | cut -d= -f2-)
+SECRET=$(grep '^SECRET_KEY=' .env | cut -d= -f2-)
 
 for a in "${apps[@]}"; do
     c=${CONTAINER[$a]}
@@ -73,6 +74,9 @@ for a in "${apps[@]}"; do
     echo "→ [$a] перевірка бандла на секрети"
     if [ -n "$TOKEN" ] && grep -rqF "$TOKEN" "$d/"; then
         echo "ПОМИЛКА: у бандлі $a знайдено BOT_TOKEN — розгортання скасовано"; exit 1
+    fi
+    if [ -n "$SECRET" ] && grep -rqF "$SECRET" "$d/"; then
+        echo "ПОМИЛКА: у бандлі $a знайдено SECRET_KEY — розгортання скасовано"; exit 1
     fi
     if grep -rqE 'auth_date=[0-9]{10}' "$d/"; then
         echo "ПОМИЛКА: у бандлі $a знайдено initData — розгортання скасовано"; exit 1

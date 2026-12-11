@@ -31,6 +31,7 @@ def _staff_row(role: str, **extra) -> dict:
         "location_name": "Urban Pizza",
         "full_name": "Тест Співробітник",
         "phone": "+380501112233",
+        "token_version": 0,
     }
     row.update(extra)
     return row

@@ -173,14 +173,12 @@ async def get_web_order_by_id(
             create_order_tracking_token,
             verify_order_tracking_token,
         )
-        from src.auth.deps import _get_fallback_tokens
 
         # 1. Перевірка підписаного токена відстеження
         is_token_valid = False
         if token:
-            fallback = _get_fallback_tokens(settings)
             is_token_valid = verify_order_tracking_token(
-                order_id, token, settings.bot_token, fallback
+                order_id, token, settings.token_signing_key(), settings.token_fallback_keys()
             )
 
         # 2. Перевірка авторизованого сеансу (власник або персонал)
@@ -202,7 +200,12 @@ async def get_web_order_by_id(
                 detail="Доступ до деталей замовлення заборонено. Потрібна авторизація або дійсний токен відстеження.",
             )
 
-        order.tracking_token = create_order_tracking_token(order.id, settings.bot_token)
+        # Доступ за токеном відстеження не продовжує його строк: повертаємо той самий.
+        order.tracking_token = (
+            token
+            if is_token_valid
+            else create_order_tracking_token(order.id, settings.token_signing_key())
+        )
         return order
 
 

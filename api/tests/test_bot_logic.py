@@ -119,7 +119,7 @@ class TestBotAdminToken:
         secret = "super_secret_test_key_12345"
         tg_id = 987654321
         token = create_admin_token(telegram_id=tg_id, secret_key=secret, days=1)
-        assert token.startswith(f"v1.{tg_id}.")
+        assert token.startswith(f"v2.{tg_id}.0.")
         verified_id = verify_admin_token(token, secret_key=secret)
         assert verified_id == tg_id
 
@@ -139,7 +139,7 @@ class TestBotAdminToken:
         token = create_admin_token(telegram_id=123, secret_key=secret, days=1)
         parts = token.split(".")
         # Tamper telegram ID to 999
-        tampered = f"v1.999.{parts[2]}.{parts[3]}"
+        tampered = ".".join([parts[0], "999", *parts[2:]])
         assert verify_admin_token(tampered, secret_key=secret) is None
 
     def test_verify_malformed_tokens(self):

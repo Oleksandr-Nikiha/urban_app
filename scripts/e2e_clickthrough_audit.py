@@ -24,11 +24,14 @@ SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT_DIR / "api"))
 from src.auth.admin_token import create_admin_token  # noqa: E402
 
-# Секрети лише з оточення: токен бота ніколи не комітимо в репозиторій
-BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
+# Секрети лише з оточення: ключі ніколи не комітимо в репозиторій.
+# Токен адмінки підписується SECRET_KEY (або BOT_TOKEN, якщо API працює без SECRET_KEY);
+# ADMIN_TOKEN_VERSION має збігатися з managers.token_version адміністратора.
+SIGNING_KEY = os.environ.get("SECRET_KEY") or os.environ.get("BOT_TOKEN", "")
 ADMIN_TELEGRAM_ID = int(os.environ.get("ADMIN_TELEGRAM_ID", "0"))
-if not BOT_TOKEN or not ADMIN_TELEGRAM_ID:
-    sys.exit("Задайте BOT_TOKEN та ADMIN_TELEGRAM_ID у змінних оточення")
+ADMIN_TOKEN_VERSION = int(os.environ.get("ADMIN_TOKEN_VERSION", "0"))
+if not SIGNING_KEY or not ADMIN_TELEGRAM_ID:
+    sys.exit("Задайте SECRET_KEY (або BOT_TOKEN) та ADMIN_TELEGRAM_ID у змінних оточення")
 
 def run_audit():
     print("🚀 Starting Urban Bites E2E Visual Audit...")
@@ -282,7 +285,9 @@ def run_audit():
             print(f"  ✅ Saved: {img_admin_login.name}")
 
             # 6.2 Authenticate as Admin
-            admin_token = create_admin_token(ADMIN_TELEGRAM_ID, BOT_TOKEN)
+            admin_token = create_admin_token(
+                ADMIN_TELEGRAM_ID, SIGNING_KEY, days=1, version=ADMIN_TOKEN_VERSION
+            )
             admin_page.evaluate(f"localStorage.setItem('urban_admin_token', '{admin_token}');")
             admin_page.goto("https://nikiga-ax.duckdns.org/urban-bites/admin/", wait_until="networkidle", timeout=15000)
             admin_page.wait_for_timeout(2500)

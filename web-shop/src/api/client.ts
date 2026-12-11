@@ -1,5 +1,5 @@
 const API_BASE = "/urban-bites/api";
-import { getAuthHeaders } from "../types/user.ts";
+import { getAuthHeaders, getAuthToken, resetExpiredSession } from "../types/user.ts";
 import type {
   Category,
   DeliveryAddress,
@@ -206,12 +206,17 @@ export async function fetchWebProfile(params: {
   if (params.phone) parts.push(`phone=${encodeURIComponent(params.phone)}`);
   if (parts.length === 0) return null;
 
+  const hadToken = Boolean(getAuthToken());
   try {
     const res = await fetch(`${API_BASE}/auth/web-profile?${parts.join("&")}`, {
       headers: {
         ...getAuthHeaders(),
       },
     });
+    if (res.status === 401 && hadToken) {
+      resetExpiredSession();
+      return null;
+    }
     if (!res.ok) return null;
     return res.json();
   } catch {

@@ -4,6 +4,7 @@ import asyncpg
 from fastapi import HTTPException, status
 
 from src.auth.telegram_init_data import validate_init_data
+from src.config import get_settings
 from src.schemas.bonus import BonusTransactionOut
 from src.schemas.user import (
     PHONE_LOCKED_DETAIL,
@@ -38,7 +39,13 @@ class UserService:
             )
 
         try:
-            init_data = validate_init_data(init_data_raw, bot_token)
+            settings = get_settings()
+            init_data = validate_init_data(
+                init_data_raw,
+                bot_token,
+                fallback_tokens=settings.fallback_bot_token_list(),
+                max_age_seconds=settings.init_data_max_age_seconds,
+            )
         except ValueError as e:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
