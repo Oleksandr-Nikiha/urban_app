@@ -343,6 +343,10 @@ docker compose -f docker-compose.dev.yml restart frontend
    0 3 * * * /home/user/urban_app/scripts/backup_prod_db.sh >> /var/log/urban_backup.log 2>&1
    ```
 
+   Дамп лежить у `backups/` на тому ж диску, що й сервер. Щоб мати копію на іншому
+   диску, додайте в `.env` `BACKUP_MIRROR_DIR=/шлях/до/каталогу` — скрипт скопіює туди
+   кожен дамп і сам видалятиме копії старші за 14 днів.
+
 ---
 
 ## API
