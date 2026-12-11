@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Rate Limiting та 276 автотестів (100% green).
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 292 автотести (100% green).
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -107,7 +107,7 @@
   - Автоматичний Telegram-алертинг критичних збоїв (500 Error Notifier) із захистом від спаму (cooldown 60с) та моментальною відправкою стеку виклику менеджерам
   - Кешування публічних даних (категорії, товари, варіанти, локації) із настроюваним TTL
   - Миттєва автоматична інвалідація кешу при модифікації меню (`/categories`, `/products`, `/variants`, `/option-groups`, `/locations`) та стоп-листа через PostgreSQL NOTIFY
-  - Безпековий Hardening: Swagger UI та OpenAPI закриті у продакшені (доступні тільки при `API_DEBUG=true`), HSTS заголовок у Caddyfile (`max-age=31536000; includeSubDomains; preload`)
+  - Безпековий Hardening: Swagger UI та OpenAPI закриті у продакшені (доступні тільки при `API_DEBUG=true`), HSTS заголовок у Caddyfile (`max-age=31536000; includeSubDomains; preload`), Content-Security-Policy для фронтендів (поки «лише звіт», порушення приходять у `POST /api/csp-report`)
   - Автоматичні щоденні бекапи бази даних у cron щоночі о 03:00
   - Rate Limiting на базі Redis для захисту публічних ендпоінтів та захист від підбору PIN-кодів
   - Складені індекси для каталогу, замовлень та груп (`idx_orders_telegram_id_id_desc`, `idx_order_groups_loc_order_desc`)
@@ -369,6 +369,7 @@ GET/POST | `/api/auth/web-profile` | веб | профіль веб-клієнт
 GET | `/api/auth/bonuses/history` | веб | історія бонусів веб-клієнта
 POST | `/api/admin/auth/session`, `/telegram-widget`, `/telegram-webapp` | — | вхід персоналу в адмін-панель (QR-сесія, Login Widget, WebApp)
 GET | `/api/admin/auth/session/{id}` | — | статус сесії входу
+POST | `/api/csp-report` | — | приймач звітів CSP від браузера: пише порушення в лог, завжди `204`, власний ліміт запитів на IP
 GET | `/api/admin/me` | ✓ | профіль та роль співробітника
 GET/POST/PATCH/DELETE | `/api/admin/managers` | ✓ | керування персоналом та прив'язкою до закладів
 GET/POST/PATCH/DELETE | `/api/admin/categories` | ✓ | категорії та підкатегорії
@@ -450,7 +451,7 @@ curl -s -X POST localhost:8010/api/cart/items \
 ruff check api bot                                    # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
 python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 276 автотестів (pytest.ini)
+pytest                                                # запуск 292 автотестів (pytest.ini)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2-alpine caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile # синтаксис caddy
@@ -525,6 +526,17 @@ dev-контейнерах, бо Node на хості немає):
 Тому в dev-compose порт прив'язаний до `127.0.0.1`.
 
 `X-Frame-Options` не виставляти: Telegram Desktop відкриває Mini App в iframe.
+
+**Content-Security-Policy.** Сніпет `urban_spa` віддає `Content-Security-Policy-Report-Only`
+з `report-uri` на `/urban-bites/api/csp-report`: браузер нічого не блокує, а кожне
+порушення потрапляє в лог API рядком `CSP report: …` (`docker compose logs api | grep CSP`).
+Коли звітів не лишиться, заголовок перейменовують на `Content-Security-Policy`.
+Щоб політика лишалася строгою (`script-src 'self' https://telegram.org`, без `'unsafe-inline'`
+і `'unsafe-eval'`), у фронтендах немає inline-скриптів і `eval`: тема Mini App —
+у `frontend/public/theme-boot.js`, Telegram Login Widget працює в режимі `data-auth-url`
+(дані входу приходять у фрагменті адреси `#tgauth…`, а не через `data-onauth`, який
+віджет виконує через `eval`), QR-код входу в адмінку малюється в браузері (`qrcode.react`).
+Нові зовнішні джерела (скрипти, API, шрифти) треба додавати в політику.
 
 У `.env` вказати `MINI_APP_URL`, `VITE_PUBLIC_HOST` (домен потрібен Vite
 для `allowedHosts`) і додати домен у `CORS_ORIGINS`. Після зміни `MINI_APP_URL`
