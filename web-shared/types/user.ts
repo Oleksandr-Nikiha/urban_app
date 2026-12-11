@@ -156,6 +156,18 @@ export function clearSharedProfile(): void {
   } catch {}
 }
 
+/**
+ * Сервер не визнав токен сесії (завершено «на всіх пристроях», змінено ключ підпису
+ * або минув строк). Прибираємо збережений профіль і перезавантажуємо сторінку, щоб
+ * застосунок стартував як гість. Повторно не спрацює: без токена 401 сюди не веде.
+ */
+export function resetExpiredSession(): void {
+  clearSharedProfile();
+  try {
+    window.location.reload();
+  } catch {}
+}
+
 export function getAuthToken(): string | null {
   try {
     const raw =

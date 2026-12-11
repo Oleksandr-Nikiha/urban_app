@@ -46,6 +46,26 @@ export function getPosAuthToken(): string | null {
   return currentPosToken;
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/**
+ * Обробник відхиленого токена POS (сесію завершено адміном, працівника деактивовано
+ * або минув строк): App блокує екран, і працівник входить PIN-кодом заново.
+ */
+export function onPosUnauthorized(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+/** fetch для захищених запитів: на 401 скидає токен і викликає onPosUnauthorized. */
+async function posFetch(input: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(input, init);
+  if (res.status === 401 && getPosAuthToken()) {
+    setPosAuthToken(null);
+    unauthorizedHandler?.();
+  }
+  return res;
+}
+
 function authHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
   const token = getPosAuthToken();
   const headers: Record<string, string> = { ...extraHeaders };
@@ -82,7 +102,7 @@ export async function authByPin(
 }
 
 export async function fetchMenu(locationId: number): Promise<Category[]> {
-  const res = await fetch(`${API_BASE}/pos/menu?location_id=${locationId}`, {
+  const res = await posFetch(`${API_BASE}/pos/menu?location_id=${locationId}`, {
     headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Не вдалося завантажити меню закладу");
@@ -90,7 +110,7 @@ export async function fetchMenu(locationId: number): Promise<Category[]> {
 }
 
 export async function lookupCustomer(query: string): Promise<CustomerData> {
-  const res = await fetch(`${API_BASE}/pos/customer?query=${encodeURIComponent(query)}`, {
+  const res = await posFetch(`${API_BASE}/pos/customer?query=${encodeURIComponent(query)}`, {
     headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Помилка пошуку гостя");
@@ -101,7 +121,7 @@ export async function registerCustomer(
   phone: string,
   name?: string
 ): Promise<{ success: boolean; message: string; customer: CustomerData }> {
-  const res = await fetch(`${API_BASE}/pos/customer/register`, {
+  const res = await posFetch(`${API_BASE}/pos/customer/register`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ phone, name: name || "Client" }),
@@ -114,7 +134,7 @@ export async function registerCustomer(
 }
 
 export async function createPosOrder(payload: CreateOrderPayload) {
-  const res = await fetch(`${API_BASE}/pos/orders`, {
+  const res = await posFetch(`${API_BASE}/pos/orders`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
@@ -127,7 +147,7 @@ export async function createPosOrder(payload: CreateOrderPayload) {
 }
 
 export async function toggleProductAvailability(productId: number, isAvailable: boolean) {
-  const res = await fetch(`${API_BASE}/pos/products/${productId}/availability`, {
+  const res = await posFetch(`${API_BASE}/pos/products/${productId}/availability`, {
     method: "PATCH",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ is_available: isAvailable }),
@@ -140,7 +160,7 @@ export async function toggleProductAvailability(productId: number, isAvailable: 
 }
 
 export async function toggleItemServed(itemId: number) {
-  const res = await fetch(`${API_BASE}/pos/order-items/${itemId}/toggle-served`, {
+  const res = await posFetch(`${API_BASE}/pos/order-items/${itemId}/toggle-served`, {
     method: "PATCH",
     headers: authHeaders(),
   });
@@ -155,7 +175,7 @@ export async function addItemsToOrder(
   orderId: number,
   items: PosOrderItemPayload[]
 ) {
-  const res = await fetch(`${API_BASE}/pos/orders/${orderId}/items`, {
+  const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/items`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ items }),
@@ -171,7 +191,7 @@ export async function closeTableOrder(
   orderId: number,
   payload: PosCloseTablePayload
 ) {
-  const res = await fetch(`${API_BASE}/pos/orders/${orderId}/close-table`, {
+  const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/close-table`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
@@ -184,7 +204,7 @@ export async function closeTableOrder(
 }
 
 export async function fetchPosOrders(locationId: number): Promise<PosOrder[]> {
-  const res = await fetch(`${API_BASE}/pos/orders?location_id=${locationId}`, {
+  const res = await posFetch(`${API_BASE}/pos/orders?location_id=${locationId}`, {
     headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Не вдалося завантажити замовлення");
@@ -192,7 +212,7 @@ export async function fetchPosOrders(locationId: number): Promise<PosOrder[]> {
 }
 
 export async function updateOrderStatus(orderId: number, statusVal: string) {
-  const res = await fetch(`${API_BASE}/pos/orders/${orderId}/status?status_val=${statusVal}`, {
+  const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/status?status_val=${statusVal}`, {
     method: "PATCH",
     headers: authHeaders(),
   });
@@ -201,7 +221,7 @@ export async function updateOrderStatus(orderId: number, statusVal: string) {
 }
 
 export async function removeOrderItem(orderId: number, itemId: number) {
-  const res = await fetch(`${API_BASE}/pos/orders/${orderId}/items/${itemId}`, {
+  const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/items/${itemId}`, {
     method: "DELETE",
     headers: authHeaders(),
   });
@@ -213,7 +233,7 @@ export async function removeOrderItem(orderId: number, itemId: number) {
 }
 
 export async function updateOrderItemQty(orderId: number, itemId: number, qty: number) {
-  const res = await fetch(`${API_BASE}/pos/orders/${orderId}/items/${itemId}/qty`, {
+  const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/items/${itemId}/qty`, {
     method: "PATCH",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ qty }),
@@ -232,7 +252,7 @@ export async function cancelPosOrder(
   approverPin: string
 ) {
   // PIN керуючого перевіряє сервер; токен сесії офіціанта не змінюється
-  const res = await fetch(`${API_BASE}/pos/orders/${orderId}/cancel`, {
+  const res = await posFetch(`${API_BASE}/pos/orders/${orderId}/cancel`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
@@ -249,7 +269,7 @@ export async function cancelPosOrder(
 }
 
 export async function fetchCurrentShift(locationId: number) {
-  const res = await fetch(`${API_BASE}/pos/shifts/current?location_id=${locationId}`, {
+  const res = await posFetch(`${API_BASE}/pos/shifts/current?location_id=${locationId}`, {
     headers: authHeaders(),
   });
   if (!res.ok) throw new Error("Помилка завантаження зміни");
@@ -257,7 +277,7 @@ export async function fetchCurrentShift(locationId: number) {
 }
 
 export async function openPosShift(payload: PosShiftOpenPayload) {
-  const res = await fetch(`${API_BASE}/pos/shifts/open`, {
+  const res = await posFetch(`${API_BASE}/pos/shifts/open`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
@@ -270,7 +290,7 @@ export async function openPosShift(payload: PosShiftOpenPayload) {
 }
 
 export async function addCashOperation(payload: PosCashOperationPayload) {
-  const res = await fetch(`${API_BASE}/pos/shifts/cash-op`, {
+  const res = await posFetch(`${API_BASE}/pos/shifts/cash-op`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
@@ -283,7 +303,7 @@ export async function addCashOperation(payload: PosCashOperationPayload) {
 }
 
 export async function closePosShift(payload: PosShiftClosePayload) {
-  const res = await fetch(`${API_BASE}/pos/shifts/close`, {
+  const res = await posFetch(`${API_BASE}/pos/shifts/close`, {
     method: "POST",
     headers: authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
