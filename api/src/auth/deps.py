@@ -301,8 +301,33 @@ async def get_current_staff(
     return staff_row
 
 
-async def get_current_admin(
+# Ролі, яким відкрита адмін-панель (/api/admin/*). Офіціанти й касири працюють лише в POS.
+PANEL_ROLES = ("admin", "manager")
+
+
+async def get_current_panel_staff(
     staff: asyncpg.Record = Depends(get_current_staff),
+) -> asyncpg.Record:
+    """
+    Доступ до адмін-панелі: лише admin або manager, і лише з токеном адмінки
+    (X-Admin-Token v1.* або initData). Токен POS-терміналу (s1.*) сюди не пускає:
+    він видається за коротким PIN і призначений тільки для /api/pos/*.
+    """
+    if "manager_id" in staff:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Токен POS-терміналу не дає доступу до адмін-панелі.",
+        )
+    if staff["role"] not in PANEL_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Доступ до адмін-панелі мають лише адміністратори та менеджери.",
+        )
+    return staff
+
+
+async def get_current_admin(
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ) -> asyncpg.Record:
     """
     Перевіряє, чи має користувач найвищу роль 'admin'.

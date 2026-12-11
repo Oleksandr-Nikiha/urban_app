@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from src.auth.deps import get_current_staff
+from src.auth.deps import get_current_panel_staff
 from src.db.connection import get_pool
 from src.schemas.admin import (
     CategoryAdminOut,
@@ -15,7 +15,7 @@ router = APIRouter()
 
 @router.post("/catalog/cache/clear")
 async def clear_catalog_cache(
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """
     Примусово очищає весь кеш публічного каталогу (категорії, товари, модифікатори, контакти).
@@ -34,7 +34,7 @@ async def clear_catalog_cache(
 async def list_admin_categories(
     location_id: int | None = Query(None),
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Список усіх категорій із кількістю товарів (включно з прихованими)."""
     target_loc = staff["location_id"] if staff["role"] == "manager" else location_id
@@ -63,7 +63,7 @@ async def list_admin_categories(
 async def create_category(
     data: CategoryCreateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Створення нової категорії страв."""
     if (
@@ -118,7 +118,7 @@ async def update_category(
     category_id: int,
     data: CategoryUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Редагування категорії."""
     async with pool.acquire() as conn:
@@ -193,7 +193,7 @@ async def update_category(
 async def delete_category(
     category_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Видалення категорії (та її підкатегорій/страв каскадно)."""
     async with pool.acquire() as conn:

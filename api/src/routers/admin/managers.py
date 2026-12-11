@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from src.auth.deps import get_current_admin, get_current_staff
+from src.auth.deps import get_current_admin, get_current_panel_staff
 from src.db.connection import get_pool
 from src.schemas.admin import (
     ManagerCreateIn,
@@ -15,7 +15,7 @@ router = APIRouter()
 @router.get("/managers", response_model=list[ManagerOut])
 async def list_managers(
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Список усіх менеджерів та адміністраторів."""
     async with pool.acquire() as conn:

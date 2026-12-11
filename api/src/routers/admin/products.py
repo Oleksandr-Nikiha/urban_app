@@ -1,7 +1,7 @@
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from src.auth.deps import get_current_staff
+from src.auth.deps import get_current_panel_staff
 from src.db.connection import get_pool
 from src.schemas.admin import (
     AvailabilityUpdateIn,
@@ -23,7 +23,7 @@ async def list_admin_products(
     category_id: int | None = Query(None),
     location_id: int | None = Query(None),
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Отримання списку страв з усіма варіантами (розмірами/цінами)."""
     target_loc = staff["location_id"] if staff["role"] == "manager" else location_id
@@ -98,7 +98,7 @@ async def list_admin_products(
 async def create_product(
     data: ProductCreateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Створення нової страви разом із варіантами цін."""
     async with pool.acquire() as conn, conn.transaction():
@@ -174,7 +174,7 @@ async def create_product(
 async def bulk_toggle_products_availability(
     data: BulkAvailabilityIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Масова зміна доступності страв (включення / виключення зі стоп-листа)."""
     if not data.product_ids:
@@ -225,7 +225,7 @@ async def bulk_toggle_products_availability(
 async def bulk_manage_product_option_groups(
     data: BulkOptionGroupActionIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Масове керування додатками до страв: attach, detach, replace, clear."""
     if not data.product_ids:
@@ -351,7 +351,7 @@ async def update_product(
     product_id: int,
     data: ProductUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Оновлення основних даних страви."""
     async with pool.acquire() as conn:
@@ -418,7 +418,7 @@ async def update_product(
 async def delete_product(
     product_id: int,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Видалення страви (та її варіантів каскадно)."""
     async with pool.acquire() as conn:
@@ -456,7 +456,7 @@ async def toggle_product_availability(
     product_id: int,
     data: AvailabilityUpdateIn,
     pool: asyncpg.Pool = Depends(get_pool),
-    staff: asyncpg.Record = Depends(get_current_staff),
+    staff: asyncpg.Record = Depends(get_current_panel_staff),
 ):
     """Швидке включення / виключення всієї страви зі стоп-листа."""
     async with pool.acquire() as conn:
