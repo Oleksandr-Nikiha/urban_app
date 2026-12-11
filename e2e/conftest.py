@@ -273,6 +273,64 @@ def create_staff(seeded_staff: None):
     return make
 
 
+async def _insert_order(
+    status: str, fulfillment_type: str, payment_method: str, total: float, days_ago: int, location_id: int
+) -> int:
+    """Замовлення напряму в БД: через API не можна задати дату в минулому чи статус «скасовано»."""
+    conn = await asyncpg.connect(DATABASE_URL)
+    try:
+        async with conn.transaction():
+            order_id = await conn.fetchval(
+                """
+                INSERT INTO orders (source, status, fulfillment_type, contact_name, contact_phone,
+                                    payment_method, total_price, created_at, updated_at)
+                VALUES ('pos', $1, $2, 'E2E аналітика', 'POS', $3, $4,
+                        now() - make_interval(days => $5), now() - make_interval(days => $5))
+                RETURNING id
+                """,
+                status,
+                fulfillment_type,
+                payment_method,
+                total,
+                days_ago,
+            )
+            await conn.execute(
+                """
+                INSERT INTO order_groups (order_id, location_id, status, subtotal, created_at)
+                VALUES ($1, $2, $3, $4, now() - make_interval(days => $5))
+                """,
+                order_id,
+                location_id,
+                "cancelled" if status in ("cancelled", "rejected") else "ready",
+                total,
+                days_ago,
+            )
+            return order_id
+    finally:
+        await conn.close()
+
+
+@pytest.fixture
+def insert_order(seeded_staff: None):
+    """Фабрика замовлень із довільним статусом і віком (для аналітики); база тестова, чистити не потрібно."""
+
+    def make(
+        status: str = "completed",
+        fulfillment_type: str = "pickup",
+        payment_method: str = "cash",
+        total: float = 100,
+        days_ago: int = 0,
+        location_id: int = LOCATION_ID,
+    ) -> int:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(
+                asyncio.run,
+                _insert_order(status, fulfillment_type, payment_method, total, days_ago, location_id),
+            ).result()
+
+    return make
+
+
 def telegram_init_data(telegram_id: int) -> str:
     """Підписане вікно Telegram Mini App (initData) — так, як його підписує сам Telegram."""
     user = json.dumps({"id": telegram_id, "first_name": "E2E"}, separators=(",", ":"))

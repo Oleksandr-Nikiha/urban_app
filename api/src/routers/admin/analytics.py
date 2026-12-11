@@ -20,7 +20,9 @@ router = APIRouter()
 def _get_period_clause(period: str, prefix: str = "") -> str:
     col = f"{prefix}.created_at" if prefix else "created_at"
     clauses = {
-        "today": f"{col} >= date_trunc('day', now() AT TIME ZONE 'Europe/Kyiv')",
+        # Північ за Києвом: без другого AT TIME ZONE «наївна» північ читалась би в часовому поясі сесії БД
+        # (у Docker-Postgres це UTC), і межа «сьогодні» зсувалась би на 2–3 години
+        "today": f"{col} >= date_trunc('day', now() AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'Europe/Kyiv'",
         "7d": f"{col} >= now() - INTERVAL '7 days'",
         "30d": f"{col} >= now() - INTERVAL '30 days'",
     }
@@ -148,12 +150,14 @@ async def get_analytics_summary(
             loc_params.append(target_location_id)
             loc_where.append(f"l.id = ${len(loc_params)}")
 
+        # Період і статус відфільтровують orders у JOIN, тож групи, чиє замовлення не пройшло фільтр
+        # (інший період, скасоване), лишаються з o = NULL: рахуємо лише ті, де замовлення є
         loc_sql = f"""
             SELECT
                 l.id AS location_id,
                 l.name AS location_name,
-                COUNT(DISTINCT og.order_id) AS orders_count,
-                COALESCE(SUM(og.subtotal), 0) AS revenue
+                COUNT(DISTINCT o.id) AS orders_count,
+                COALESCE(SUM(og.subtotal) FILTER (WHERE o.id IS NOT NULL), 0) AS revenue
             FROM locations l
             LEFT JOIN order_groups og ON og.location_id = l.id
             LEFT JOIN orders o ON o.id = og.order_id AND {" AND ".join(loc_where)}
