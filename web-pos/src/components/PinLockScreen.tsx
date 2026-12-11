@@ -1,20 +1,30 @@
-import { useState } from "react";
-import type { StaffMember } from "../types";
+import { useEffect, useState } from "react";
+import type { StaffListItem, StaffMember } from "../types";
 
 interface PinLockScreenProps {
-  staffList: StaffMember[];
+  staffList: StaffListItem[];
   onSuccess: (staff: StaffMember, token: string) => void;
-  onAuth: (pin: string, staffId?: number) => Promise<{ token: string; staff: StaffMember }>;
+  onAuth: (pin: string, staffId: number) => Promise<{ token: string; staff: StaffMember }>;
 }
 
 export function PinLockScreen({ staffList, onSuccess, onAuth }: PinLockScreenProps) {
-  const [selectedStaff, setSelectedStaff] = useState<StaffMember | null>(null);
+  const [selectedStaff, setSelectedStaff] = useState<StaffListItem | null>(null);
   const [pin, setPin] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // Єдиного працівника обираємо автоматично
+  useEffect(() => {
+    if (!selectedStaff && staffList.length === 1) setSelectedStaff(staffList[0]);
+  }, [staffList, selectedStaff]);
+
   const handleDigit = async (digit: string) => {
     if (loading) return;
+    // PIN перевіряється лише для обраного працівника
+    if (!selectedStaff) {
+      setError("Спершу оберіть працівника");
+      return;
+    }
     if (pin.length >= 6) return;
 
     const nextPin = pin + digit;
@@ -25,7 +35,7 @@ export function PinLockScreen({ staffList, onSuccess, onAuth }: PinLockScreenPro
     if (nextPin.length === 4) {
       setLoading(true);
       try {
-        const res = await onAuth(nextPin, selectedStaff?.id);
+        const res = await onAuth(nextPin, selectedStaff.id);
         onSuccess(res.staff, res.token);
       } catch (err: any) {
         setError(err.message || "Невірний PIN-код");

@@ -6,6 +6,9 @@ export interface StaffMember {
   location_name: string | null;
 }
 
+/** Працівник на екрані вибору (публічний список: без ролей і закладів). */
+export type StaffListItem = Pick<StaffMember, "id" | "staff_name">;
+
 export interface OptionItem {
   id: number;
   variant_id: number;

@@ -3,11 +3,17 @@ import logging
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 
 from src.auth.deps import get_current_staff
 from src.config import get_settings
 from src.db.connection import get_pool
+from src.routers.pos.access import (
+    ensure_location_access,
+    ensure_order_access,
+    ensure_order_item_access,
+)
+from src.routers.pos.auth import verify_staff_pin
 from src.schemas.pos import (
     PosAddItemsIn,
     PosCloseTableIn,
@@ -40,9 +46,10 @@ async def create_pos_order(
     - Зберігає статус 'in_progress'
     - Сповіщає менеджерів у Telegram
     """
+    ensure_location_access(staff, payload.location_id)
     settings = get_settings()
-    if not payload.staff_name:
-        payload.staff_name = staff.get("staff_name") or staff.get("full_name") or "Співробітник"
+    # Ім'я персоналу беремо з токена, а не з тіла запиту: його не можна підмінити
+    payload.staff_name = staff.get("staff_name") or staff.get("full_name") or "Співробітник"
 
     async with pool.acquire() as conn:
         async with conn.transaction():
@@ -320,6 +327,7 @@ async def list_pos_orders(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Список останніх замовлень на POS для перегляду чеків та статусів."""
+    ensure_location_access(staff, location_id)
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
@@ -375,6 +383,7 @@ async def toggle_item_served(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Перемикає статус 'Подано/Винесено' для окремої страви в замовленні."""
+    await ensure_order_item_access(pool, staff, item_id)
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             "UPDATE order_items SET is_served = NOT is_served WHERE id = $1 RETURNING id, is_served",
@@ -394,6 +403,7 @@ async def add_items_to_pos_order(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Динамічно додає нові позиції або збільшує кількість у відкритому замовленні столу."""
+    await ensure_order_access(pool, staff, order_id)
     settings = get_settings()
 
     async with pool.acquire() as conn:
@@ -570,6 +580,7 @@ async def close_pos_table_order(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Розрахунок та закриття столу (оплата після обслуговування)."""
+    await ensure_order_access(pool, staff, order_id)
     settings = get_settings()
 
     async with pool.acquire() as conn, conn.transaction():
@@ -686,11 +697,13 @@ async def close_pos_table_order(
 async def update_pos_order_status(
     order_id: int,
     background_tasks: BackgroundTasks,
-    status_val: str = Query(..., regex="^(ready|completed|cancelled)$"),
+    # Скасування — лише через /cancel з PIN керуючого
+    status_val: str = Query(..., pattern="^(ready|completed)$"),
     staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Оновлення статусу замовлення з POS-терміналу (готове / видане / скасоване)."""
+    await ensure_order_access(pool, staff, order_id)
     async with pool.acquire() as conn:
         await conn.execute(
             "UPDATE orders SET status = $1, updated_at = now() WHERE id = $2",
@@ -727,6 +740,7 @@ async def remove_item_from_pos_order(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Видаляє окрему страву з відкритого замовлення столу та перераховує чек."""
+    await ensure_order_access(pool, staff, order_id)
     async with pool.acquire() as conn:
         async with conn.transaction():
             order = await conn.fetchrow(
@@ -796,6 +810,7 @@ async def update_item_qty_in_pos_order(
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Змінює кількість порцій страви у відкритому чеку з перерахунком суми."""
+    await ensure_order_access(pool, staff, order_id)
     async with pool.acquire() as conn:
         async with conn.transaction():
             order = await conn.fetchrow(
@@ -861,11 +876,29 @@ async def update_item_qty_in_pos_order(
 async def cancel_pos_order(
     order_id: int,
     payload: PosOrderCancelIn,
+    request: Request,
     background_tasks: BackgroundTasks,
     staff: asyncpg.Record = Depends(get_current_staff),
     pool: asyncpg.Pool = Depends(get_pool),
 ):
     """Повне скасування замовлення/столу з обов'язковим зазначенням причини."""
+    await ensure_order_access(pool, staff, order_id)
+
+    # Погодження керуючого перевіряється на сервері, а не лише в інтерфейсі POS
+    async with pool.acquire() as conn:
+        approver = await verify_staff_pin(
+            conn, request, payload.approver_staff_id, payload.approver_pin
+        )
+    if approver["role"] not in ("admin", "manager"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Скасування чека погоджує лише адміністратор або керуючий",
+        )
+    await ensure_order_access(pool, approver, order_id)
+
+    staff_name = staff.get("staff_name") or staff.get("full_name") or "Співробітник"
+    approver_name = approver["staff_name"]
+    cancel_reason = f"{payload.reason.strip()} (погодив: {approver_name})"
     settings = get_settings()
 
     async with pool.acquire() as conn:
@@ -906,7 +939,7 @@ async def cancel_pos_order(
                 SET status = 'cancelled', cancel_reason = $1, updated_at = now()
                 WHERE id = $2
                 """,
-                payload.reason,
+                cancel_reason,
                 order_id,
             )
             await conn.execute(
@@ -927,7 +960,8 @@ async def cancel_pos_order(
     tg_text = (
         f"❌ <b>{table_str} СКАСОВАНО</b>\n\n"
         f"🏢 <b>Заклад:</b> {order['location_name']}\n"
-        f"👤 <b>Офіціант:</b> {payload.staff_name or order['staff_name']}\n"
+        f"👤 <b>Офіціант:</b> {html.escape(staff_name)}\n"
+        f"✅ <b>Погодив:</b> {html.escape(approver_name)}\n"
         f"⚠️ <b>Причина:</b> {html.escape(payload.reason)}\n"
         f"💰 <b>Сума:</b> {order['total_price']:.2f} грн"
     )
@@ -943,7 +977,7 @@ async def cancel_pos_order(
         "success": True,
         "order_id": order_id,
         "status": "cancelled",
-        "reason": payload.reason,
+        "reason": cancel_reason,
     }
 
 

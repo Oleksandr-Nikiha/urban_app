@@ -4,13 +4,14 @@ import {
   toggleItemServed,
   updateOrderItemQty,
 } from "../api/client";
-import type { PosOrder } from "../types";
+import type { PosOrder, StaffListItem } from "../types";
 import { CancelOrderModal } from "./CancelOrderModal";
 import { CloseTableModal } from "./CloseTableModal";
 
 interface ActiveOrdersViewProps {
   orders: PosOrder[];
-  staffName?: string;
+  staffName?: string; // більше не потрібне: ім'я офіціанта сервер бере з токена
+  staffList: StaffListItem[];
   onRefresh: () => void;
   onUpdateStatus: (orderId: number, statusVal: string) => Promise<void>;
   onAppendToOrder?: (order: PosOrder) => void;
@@ -18,7 +19,7 @@ interface ActiveOrdersViewProps {
 
 export function ActiveOrdersView({
   orders,
-  staffName,
+  staffList,
   onRefresh,
   onUpdateStatus,
   onAppendToOrder,
@@ -418,7 +419,7 @@ export function ActiveOrdersView({
       {cancellingOrder && (
         <CancelOrderModal
           order={cancellingOrder}
-          staffName={staffName}
+          staffList={staffList}
           onClose={() => setCancellingOrder(null)}
           onSuccess={() => {
             setCancellingOrder(null);
