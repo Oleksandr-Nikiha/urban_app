@@ -101,6 +101,8 @@ class WebOrderCreateIn(BaseModel):
     source: str = "web_croissants"
     bonus_spent: int = 0
     items: list[WebOrderItemIn] = Field(..., min_length=1)
+    # Токен Cloudflare Turnstile (лише для анонімного замовлення, коли капча увімкнена)
+    captcha_token: str | None = Field(None, max_length=2048)
 
     @model_validator(mode="after")
     def validate_fulfillment(self) -> "WebOrderCreateIn":
@@ -117,6 +119,14 @@ class WebOrderCreateIn(BaseModel):
     @classmethod
     def validate_contact_phone(cls, v: str) -> str:
         return normalize_phone(v)
+
+
+class CaptchaConfigOut(BaseModel):
+    """Налаштування капчі для чекауту сайту. site_key = None — капча вимкнена."""
+
+    provider: Literal["turnstile"] = "turnstile"
+    site_key: str | None = None
+    action: str = "web_order"
 
 
 class OrderOut(BaseModel):

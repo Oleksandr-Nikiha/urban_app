@@ -3,13 +3,14 @@ import logging
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 
 from src.auth.deps import get_current_user, get_optional_current_user
 from src.config import get_settings
 from src.db.connection import get_pool
 from src.middleware.rate_limiter import rate_limiter
 from src.schemas.order import (
+    CaptchaConfigOut,
     OrderCreateIn,
     OrderOut,
     RepeatOrderIn,
@@ -17,6 +18,14 @@ from src.schemas.order import (
     WebOrderCreateIn,
 )
 from src.schemas.user import is_phone_change
+from src.services.order_guard import (
+    TURNSTILE_ACTION,
+    captcha_site_key,
+    order_quota,
+    user_order_limits,
+    verify_captcha,
+    web_order_limits,
+)
 from src.services.order_notifier import OrderNotifier
 from src.services.order_service import KYIV_TZ, OrderService
 from src.services.telegram_client import send_telegram_message
@@ -69,9 +78,16 @@ async def _fetch_order_by_id(
     return await OrderService.fetch_order_by_id(conn, order_id, telegram_id)
 
 
+@router.get("/web/captcha", response_model=CaptchaConfigOut)
+async def get_web_captcha_config():
+    """Ключ сайту Cloudflare Turnstile для чекауту; site_key = null — капча вимкнена."""
+    return CaptchaConfigOut(site_key=captcha_site_key(get_settings()), action=TURNSTILE_ACTION)
+
+
 @router.post("/web", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 async def create_web_order(
     payload: WebOrderCreateIn,
+    request: Request,
     background_tasks: BackgroundTasks,
     current_user: asyncpg.Record | None = Depends(get_optional_current_user),
     pool: asyncpg.Pool = Depends(get_pool),
@@ -80,13 +96,20 @@ async def create_web_order(
     Створює нове замовлення безпосередньо з веб-сайту закладу.
     Підтримує анонімне замовлення, а для використання бонусів вимагає авторизацію.
     Сповіщення персоналу надсилається в Telegram-чат із позначкою сайту.
+
+    Захист від спаму (аудит №9): ліміти успішних замовлень на IP і номер (анонім)
+    або на акаунт, капча Turnstile для анонімних замовлень, якщо вона увімкнена.
     """
     settings = get_settings()
 
-    async with pool.acquire() as conn:
-        order, customer_tg_id, notif_data = await OrderService.create_web_order(
-            conn, payload, authenticated_user=current_user
-        )
+    limits = web_order_limits(request, current_user, payload.contact_phone, settings)
+    async with order_quota(limits, settings):
+        if not current_user:
+            await verify_captcha(payload.captcha_token, request, settings)
+        async with pool.acquire() as conn:
+            order, customer_tg_id, notif_data = await OrderService.create_web_order(
+                conn, payload, authenticated_user=current_user
+            )
 
     background_tasks.add_task(send_order_to_manager, order.id, notif_data, settings)
     if customer_tg_id:
@@ -238,8 +261,12 @@ async def create_order(
             detail="Ваш акаунт заблоковано адміністрацією. Оформлення замовлень недоступне.",
         )
 
-    async with pool.acquire() as conn, conn.transaction():
-        order, notif_data, is_duplicate = await OrderService.create_cart_order(conn, user, payload)
+    async with order_quota(user_order_limits(user, settings), settings) as quota:
+        async with pool.acquire() as conn, conn.transaction():
+            order, notif_data, is_duplicate = await OrderService.create_cart_order(conn, user, payload)
+        if is_duplicate:
+            # Повтор того самого запиту (ідемпотентність) — нового замовлення немає
+            await quota.release()
 
     if is_duplicate:
         return order
