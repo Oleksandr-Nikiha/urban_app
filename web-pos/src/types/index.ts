@@ -153,7 +153,7 @@ export interface PosShift {
 // --- Запити та відповіді POS API (відповідність api/src/schemas/pos.py) ---
 
 export interface PosPinAuthPayload {
-  staff_id?: number;
+  staff_id: number;
   pin: string;
 }
 
@@ -162,11 +162,9 @@ export interface PosAuthResponse {
   staff: StaffMember;
 }
 
-export type PosCustomerLookupResponse = CustomerData;
-
 export interface PosCustomerRegisterPayload {
   phone: string;
-  name?: string;
+  name: string;
 }
 
 export interface PosCustomerRegisterResponse {
@@ -197,8 +195,6 @@ export interface CreateOrderPayload {
   items: PosOrderItemPayload[];
 }
 
-export type PosOrderCreatePayload = CreateOrderPayload;
-
 export interface PosAddItemsPayload {
   items: PosOrderItemPayload[];
 }
@@ -215,6 +211,9 @@ export interface PosCloseTablePayload {
 
 export interface PosOrderCancelPayload {
   reason: string;
+  /** Керуючий, який підтверджує скасування, і його PIN (перевіряє сервер). */
+  approver_staff_id: number;
+  approver_pin: string;
   staff_name?: string;
 }
 

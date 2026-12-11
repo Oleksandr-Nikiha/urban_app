@@ -17,7 +17,7 @@
 > POS-портал для офіціантів (`web-pos`) зі столиками, знижками (3%, 5%, 10%, 15%, 30%, 50%), поштучною подачею, дозамовленнями, змішаною оплатою (готівка + картка), захистом скасувань PIN-кодом менеджера, миттєвим стоп-листом та касовими змінами,
 > модульна адмін-панель із бізнес-аналітикою, безпечним видаленням клієнтів і маркетинговими розсилками, захищені Docker-контейнери (non-root user + healthcheck),
 > code-splitting обох фронтендів (TMA оптимізовано на 57% до 207 kB), автоалертинг 500 збоїв у Telegram,
-> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 431 автотест (100% green) та наскрізні e2e-тести в браузері.
+> а також Redis-кешування, автоінвалідація через PostgreSQL NOTIFY, HSTS заголовок у Caddy, Content-Security-Policy, Rate Limiting та 435 автотестів (100% green) та наскрізні e2e-тести в браузері.
 > Далі — онлайн-оплата (Фаза 4 / 7), див. [Roadmap](#roadmap).
 
 ---
@@ -197,9 +197,10 @@ web-pos/      POS-портал для офіціантів і касирів (п
 web-shop/     універсальний шаблон сайту закладу; бренди у web-shop/brands/<назва> (pizza -> 5175, croissants -> 5174)
 web-group/    портал мережі Urban Club (порт 5176)
 web-shared/   спільний код сайтів (типи, утиліти, хуки); синхронізується `scripts/sync_web_shared.py`
+contracts/    типи з OpenAPI-схеми API і перевірка, що ручні типи фронтендів з нею не розійшлися (див. contracts/README.md)
 db/           SQL-міграції (4 зведені файли, див. db/migrations/README.md) та початковий сид каталогу
 caddy/        Прод-образ: multi-stage збірка фронтенду + віддача статики + проксі /api
-scripts/      Розгортання, бекапи, міграції, синхронізація web-shared, E2E-аудит
+scripts/      Розгортання, бекапи, міграції, синхронізація web-shared, генерація типів з OpenAPI, E2E-аудит
 ```
 
 ---
@@ -478,8 +479,9 @@ curl -s -X POST localhost:8010/api/cart/items \
 ruff check api bot e2e                                # лінт (конфіг — ruff.toml)
 python -m compileall -q api/src bot/src
 mypy                                                  # типи Python в api/src (конфіг — mypy.ini)
-python scripts/check_frontend_contracts.py            # контракти фронтендів і web-shared
-pytest                                                # запуск 431 автотест (pytest.ini)
+python scripts/sync_web_shared.py --check             # сайти синхронізовані з web-shared
+./scripts/generate_api_types.sh                       # контракт API ↔ фронтенди: OpenAPI → TypeScript → tsc (contracts/README.md)
+pytest                                                # запуск 435 автотестів (pytest.ini)
 pytest e2e                                            # наскрізні тести (потрібен стенд, див. e2e/README.md)
 docker compose -f docker-compose.dev.yml config -q    # валідність compose
 docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \

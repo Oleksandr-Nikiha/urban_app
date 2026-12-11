@@ -38,7 +38,7 @@ class ManagerOut(BaseModel):
     telegram_id: int | None = None
     full_name: str
     phone: str
-    role: str
+    role: StaffRole
     location_id: int | None = None
     location_name: str | None = None
     is_active: bool
@@ -482,6 +482,7 @@ class AnalyticsTopProductOut(BaseModel):
 # --- Маркетингові розсилки (Фаза 5.2) ---
 
 BroadcastSegment = Literal["all", "active_30d", "inactive", "top_orders"]
+BroadcastStatus = Literal["sending", "completed", "failed"]
 
 
 class BroadcastCreateIn(BaseModel):
@@ -502,8 +503,8 @@ class BroadcastOut(BaseModel):
     image_url: str | None = None
     button_text: str | None = None
     button_url: str | None = None
-    segment: str
-    status: str
+    segment: BroadcastSegment
+    status: BroadcastStatus
     total_recipients: int
     sent_count: int
     failed_count: int

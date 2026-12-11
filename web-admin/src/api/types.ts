@@ -76,62 +76,6 @@ export interface User {
   auth_token?: string | null;
 }
 
-export interface UserUpdatePayload {
-  first_name: string;
-  last_name?: string | null;
-  phone?: string | null;
-  delivery_address?: string | null;
-  additional_address?: string | null;
-}
-
-export interface RegisterPayload {
-  full_name: string;
-  phone: string;
-  delivery_address: string | null;
-  first_name?: string | null;
-  last_name?: string | null;
-}
-
-/** Вибір опції для відправки в кошик. */
-export interface OptionSelection {
-  group_id: number;
-  variant_id: number;
-  /** Кілька порцій однієї опції: два кетчупи — це qty = 2, а не два записи. */
-  qty: number;
-}
-
-export interface CartItemOption {
-  group_id: number;
-  variant_id: number;
-  /** Назва товару-опції: «Кетчуп». */
-  name: string;
-  /** Мітка варіанта: «0.5 л». Для соусів це «порція» — показуємо не завжди. */
-  label: string;
-  price_delta: number;
-  qty: number;
-}
-
-export interface CartItem {
-  id: number;
-  product_id: number;
-  variant_id?: number | null;
-  product_name: string;
-  variant_label: string;
-  weight: string | null;
-  price: number;
-  qty: number;
-  subtotal: number;
-  location_id: number;
-  location_name: string;
-  options: CartItemOption[];
-  group_free_count?: Record<number, number>;
-}
-
-export interface Cart {
-  items: CartItem[];
-  total: number;
-}
-
 export interface Location {
   id: number;
   name: string;
@@ -140,79 +84,6 @@ export interface Location {
   is_delivery_enabled: boolean;
   delivery_start_time: string;
   delivery_end_time: string;
-}
-
-export interface OrderCreatePayload {
-  fulfillment_type: "delivery" | "pickup";
-  location_id?: number | null;
-  delivery_address?: string | null;
-  contact_name: string;
-  contact_phone: string;
-  payment_method: "cash" | "card" | "qr";
-  scheduled_time?: string | null;
-  comment?: string | null;
-  bonus_spent?: number;
-  bonus_to_spend?: number | null;
-  items?: Array<{
-    variant_id: number;
-    qty: number;
-    option_variant_ids?: number[];
-  }>;
-}
-
-export interface OrderItemOption {
-  id: number;
-  option_group_name: string;
-  option_name: string;
-  price_delta: number;
-  qty: number;
-}
-
-export interface OrderItem {
-  id: number;
-  variant_id: number | null;
-  product_name: string;
-  variant_label: string;
-  unit_price: number;
-  qty: number;
-  subtotal: number;
-  options: OrderItemOption[];
-}
-
-export interface OrderGroup {
-  id: number;
-  location_id: number;
-  location_name: string;
-  status: string;
-  subtotal: number;
-  items: OrderItem[];
-}
-
-export interface Order {
-  id: number;
-  telegram_id?: number | null;
-  status: string;
-  fulfillment_type: "delivery" | "pickup" | string;
-  delivery_address: string | null;
-  contact_name: string;
-  contact_phone: string;
-  payment_method: "cash" | "card" | "qr" | string;
-  scheduled_time?: string | null;
-  comment: string | null;
-  total_price: number;
-  bonus_spent?: number;
-  bonus_earned?: number;
-  created_at: string;
-  source?: string;
-  groups: OrderGroup[];
-}
-
-export interface RepeatOrderResponse {
-  added_count: number;
-  unavailable_items: string[];
-  price_changed: boolean;
-  old_total: number;
-  new_total: number;
 }
 
 // --- Адмін-панель ---
@@ -363,10 +234,6 @@ export interface ProductUpdatePayload {
   is_available?: boolean;
 }
 
-export interface AvailabilityPayload {
-  is_available: boolean;
-}
-
 // --- Додатки (Групи опцій) ---
 
 export interface AdminOptionGroup {
@@ -440,7 +307,6 @@ export interface BulkOptionGroupPayload {
   free_count?: number;
   groups?: ProductOptionGroupAttachPayload[] | null;
 }
-
 
 export interface VariantSelectorChoice {
   variant_id: number;
@@ -739,4 +605,3 @@ export interface BroadcastRecipientsCount {
   segment: string;
   count: number;
 }
-
