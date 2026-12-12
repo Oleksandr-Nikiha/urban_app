@@ -11,7 +11,7 @@ from typing import get_args
 from unittest.mock import AsyncMock, patch
 
 from src.auth.password import hash_password
-from src.routers.pos.orders import POS_PAYMENT_LABELS
+from src.routers.pos.orders.create import POS_PAYMENT_LABELS
 from src.schemas.pos import PosOrderCreateIn
 from src.services.user_helpers import _user_to_out
 from tests.test_security_hardening import FakeRedis, TestPosCancelApproval, _staff_row
@@ -42,7 +42,7 @@ class TestPosCancelRefundsBonuses:
         with (
             patch("src.db.redis.get_redis", return_value=FakeRedis()),
             patch(
-                "src.routers.pos.orders.BonusService.refund_order_bonuses_if_cancelled", refund
+                "src.routers.pos.orders.lifecycle.BonusService.refund_order_bonuses_if_cancelled", refund
             ),
         ):
             return await async_client.post(
