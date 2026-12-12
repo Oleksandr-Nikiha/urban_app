@@ -228,7 +228,7 @@ Telegram client
 ```text
 api/          FastAPI — REST для Mini App, сайтів, POS і адмін-панелі (валідація initData, каталог, кошик, замовлення, кешування)
 │   ├── src/routers/admin/   модульні підроутери адмін-панелі (каталог, замовлення, клієнти тощо)
-│   ├── src/routers/pos/     POS: авторизація за PIN, меню, замовлення столів, касові зміни
+│   ├── src/routers/pos/     POS: авторизація за PIN, меню, замовлення столів (пакет orders/: create, items, lifecycle), касові зміни
 │   └── src/services/        бізнес-логіка (каталог, кошик, замовлення, бонуси, сповіщення)
 bot/          aiogram — точка входу /start, нотифікації, модерація замовлень, розсилки
 frontend/     React + TS + Vite — клієнтський Telegram Mini App (порт 5173)

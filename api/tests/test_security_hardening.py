@@ -486,7 +486,7 @@ class TestPosTelegramNotifications:
         allowed = set(inspect.signature(send_telegram_message).parameters)
         pos_dir = Path(__file__).resolve().parents[1] / "src" / "routers" / "pos"
         found = 0
-        for path in pos_dir.glob("*.py"):
+        for path in pos_dir.rglob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 # background_tasks.add_task(send_telegram_message, key=...)
@@ -509,8 +509,8 @@ class TestPosTelegramNotifications:
         sender = AsyncMock(return_value=True)
         with (
             patch("src.db.redis.get_redis", return_value=FakeRedis()),
-            patch("src.routers.pos.orders.send_telegram_message", sender),
-            patch("src.routers.pos.orders.get_settings") as gs,
+            patch("src.routers.pos.orders.lifecycle.send_telegram_message", sender),
+            patch("src.routers.pos.orders.lifecycle.get_settings") as gs,
         ):
             gs.return_value.bot_token = "123:abc"
             gs.return_value.manager_chat_id = -100
