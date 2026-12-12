@@ -331,6 +331,39 @@ def insert_order(seeded_staff: None):
     return make
 
 
+async def _insert_user(name: str, phone: str, telegram_id: int | None) -> int:
+    conn = await asyncpg.connect(DATABASE_URL)
+    try:
+        return await conn.fetchval(
+            """
+            INSERT INTO users (telegram_id, full_name, phone, delivery_address)
+            VALUES ($1, $2, $3, '-')
+            RETURNING id
+            """,
+            telegram_id,
+            name,
+            phone,
+        )
+    finally:
+        await conn.close()
+
+
+@pytest.fixture
+def create_user(seeded_staff: None):
+    """Фабрика клієнтів напряму в БД: кожен тест керує лише своїми людьми, спільних не чіпає."""
+
+    def make(with_telegram: bool = True) -> dict:
+        suffix = uuid.uuid4().hex[:6]
+        name = f"E2E Клієнт {suffix}"
+        phone = unique_phone()
+        telegram_id = 700_000_000 + uuid.uuid4().int % 90_000_000 if with_telegram else None
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            user_id = pool.submit(asyncio.run, _insert_user(name, phone, telegram_id)).result()
+        return {"id": user_id, "name": name, "phone": phone, "telegram_id": telegram_id}
+
+    return make
+
+
 def telegram_init_data(telegram_id: int) -> str:
     """Підписане вікно Telegram Mini App (initData) — так, як його підписує сам Telegram."""
     user = json.dumps({"id": telegram_id, "first_name": "E2E"}, separators=(",", ":"))
