@@ -29,7 +29,7 @@ from urllib.parse import urlencode, urlparse
 import asyncpg
 import httpx
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Route, expect, sync_playwright
 
 API_URL = os.environ.get("E2E_API_URL", "http://127.0.0.1:8000/api").rstrip("/")
 SHOP_URL = os.environ.get("E2E_SHOP_URL", "http://127.0.0.1:4175/urban-bites/restaurants/")
@@ -273,6 +273,33 @@ def create_staff(seeded_staff: None):
     return make
 
 
+def pos_open_pin_screen(page: Page, name: str = WAITER_NAME) -> None:
+    """Відкриває POS і вибирає працівника на екрані входу (PIN ще не введено)."""
+    page.goto(POS_URL)
+    page.get_by_role("button", name=name).click()
+
+
+def pos_type_pin(page: Page, pin: str = WAITER_PIN) -> None:
+    # Цифри є і в самому терміналі (номери столів), тож шукаємо лише на клавіатурі екрана входу
+    keypad = page.locator("div.grid-cols-3")
+    for digit in pin:
+        keypad.get_by_role("button", name=digit, exact=True).click()
+
+
+def pos_login(page: Page, name: str = WAITER_NAME, pin: str = WAITER_PIN) -> None:
+    """Повний вхід у POS за PIN; готовність видно по кнопці блокування (є на будь-якій ширині екрана)."""
+    pos_open_pin_screen(page, name)
+    pos_type_pin(page, pin)
+    expect(page.get_by_title("Заблокувати термінал")).to_be_visible()
+
+
+def pos_headers(api: httpx.Client, staff_id: int, pin: str) -> dict[str, str]:
+    """Заголовки справжнього POS-токена: так «інший пристрій» працює з тим самим API, що й термінал."""
+    response = api.post("/pos/auth/pin", json={"pin": pin, "staff_id": staff_id})
+    assert response.status_code == 200, response.text
+    return {"Authorization": f"Bearer {response.json()['token']}"}
+
+
 async def _insert_order(
     status: str, fulfillment_type: str, payment_method: str, total: float, days_ago: int, location_id: int
 ) -> int:
@@ -331,18 +358,19 @@ def insert_order(seeded_staff: None):
     return make
 
 
-async def _insert_user(name: str, phone: str, telegram_id: int | None) -> int:
+async def _insert_user(name: str, phone: str, telegram_id: int | None, bonus_balance: int) -> int:
     conn = await asyncpg.connect(DATABASE_URL)
     try:
         return await conn.fetchval(
             """
-            INSERT INTO users (telegram_id, full_name, phone, delivery_address)
-            VALUES ($1, $2, $3, '-')
+            INSERT INTO users (telegram_id, full_name, phone, delivery_address, bonus_balance)
+            VALUES ($1, $2, $3, '-', $4)
             RETURNING id
             """,
             telegram_id,
             name,
             phone,
+            bonus_balance,
         )
     finally:
         await conn.close()
@@ -352,13 +380,13 @@ async def _insert_user(name: str, phone: str, telegram_id: int | None) -> int:
 def create_user(seeded_staff: None):
     """Фабрика клієнтів напряму в БД: кожен тест керує лише своїми людьми, спільних не чіпає."""
 
-    def make(with_telegram: bool = True) -> dict:
+    def make(with_telegram: bool = True, bonus_balance: int = 0) -> dict:
         suffix = uuid.uuid4().hex[:6]
         name = f"E2E Клієнт {suffix}"
         phone = unique_phone()
         telegram_id = 700_000_000 + uuid.uuid4().int % 90_000_000 if with_telegram else None
         with ThreadPoolExecutor(max_workers=1) as pool:
-            user_id = pool.submit(asyncio.run, _insert_user(name, phone, telegram_id)).result()
+            user_id = pool.submit(asyncio.run, _insert_user(name, phone, telegram_id, bonus_balance)).result()
         return {"id": user_id, "name": name, "phone": phone, "telegram_id": telegram_id}
 
     return make

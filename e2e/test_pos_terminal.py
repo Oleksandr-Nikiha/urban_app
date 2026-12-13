@@ -6,34 +6,22 @@ POS-термінал офіціанта (web-pos) у браузері проти
 import re
 
 import httpx
-from conftest import POS_URL, WAITER_NAME, WAITER_PIN
+from conftest import WAITER_NAME, WAITER_PIN, pos_open_pin_screen, pos_type_pin
 from playwright.sync_api import Page, expect
 
 WRONG_PIN_ERROR = "Працівника не знайдено або невірний PIN-код"
 
 
-def _open_pin_screen(page: Page) -> None:
-    page.goto(POS_URL)
-    page.get_by_role("button", name=WAITER_NAME).click()
-
-
-def _type_pin(page: Page, pin: str) -> None:
-    # Цифри є і в самому терміналі (номери столів), тож шукаємо лише на клавіатурі екрана входу
-    keypad = page.locator("div.grid-cols-3")
-    for digit in pin:
-        keypad.get_by_role("button", name=digit, exact=True).click()
-
-
 def test_pos_wrong_pin_is_rejected_then_correct_pin_logs_in(page: Page, seeded_staff: None) -> None:
-    _open_pin_screen(page)
+    pos_open_pin_screen(page)
 
-    _type_pin(page, "0000")
+    pos_type_pin(page, "0000")
     expect(page.get_by_text(WRONG_PIN_ERROR)).to_be_visible()
     expect(page.get_by_role("button", name="Термінал")).to_have_count(0)
 
     # Екран сам скидає введене через ~1,2 с; після цього правильний PIN пускає (і знімає лічильник невдач)
     expect(page.get_by_text(WRONG_PIN_ERROR)).to_be_hidden()
-    _type_pin(page, WAITER_PIN)
+    pos_type_pin(page, WAITER_PIN)
     expect(page.get_by_role("button", name="Термінал")).to_be_visible()
     expect(page.get_by_text(WAITER_NAME)).to_be_visible()
 
@@ -41,8 +29,8 @@ def test_pos_wrong_pin_is_rejected_then_correct_pin_logs_in(page: Page, seeded_s
 def test_waiter_creates_dine_in_order_visible_to_admin(
     page: Page, api: httpx.Client, admin_headers: dict[str, str], simple_product: dict
 ) -> None:
-    _open_pin_screen(page)
-    _type_pin(page, WAITER_PIN)
+    pos_open_pin_screen(page)
+    pos_type_pin(page, WAITER_PIN)
 
     page.get_by_role("button", name="Термінал").wait_for()
     page.get_by_role("button").filter(has=page.get_by_text(simple_product["name"], exact=True)).first.click()
