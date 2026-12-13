@@ -202,7 +202,7 @@ export function PaymentModal({
             {/* Submit button */}
             <button
               type="button"
-              disabled={loading || (method === "cash" && cashReceived < totalAmount)}
+              disabled={loading || (method === "cash" && cashReceived < finalAmount)}
               onClick={handlePay}
               className="w-full py-3.5 sm:py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-98 disabled:opacity-40 text-black font-extrabold text-xs sm:text-sm shadow-xl shadow-amber-500/20 flex items-center justify-center space-x-2 cursor-pointer transition-all mt-1 sm:mt-2"
             >
