@@ -299,7 +299,8 @@ def test_takeaway_cash_payment_with_discount(
     expect(page.get_by_text("Сума до сплати").locator("xpath=following-sibling::p")).to_have_text(
         f"{money(discounted)} ₴"
     )
-    modal(page).get_by_role("button", name="1000 ₴", exact=True).click()
+    # Після знижки «отримано» вже дорівнює сумі до сплати: платити можна одразу, без решти
+    expect(modal(page).get_by_role("button", name="Оплачено (Решта: 0 ₴)")).to_be_enabled()
 
     order_id = pay(page, "Готівка", "Оплачено")
     expect(page.get_by_text("Чек сплачено!")).to_be_visible()
@@ -317,6 +318,40 @@ def test_takeaway_cash_payment_with_discount(
     # Чек потрапив у список POS як сплачений готівкою
     open_orders_tab(page)
     expect(order_card(page, order_id)).to_contain_text("Готівка")
+
+
+def test_cash_payment_button_follows_amount_after_discount(page: Page, waiter: dict, simple_product: dict) -> None:
+    pos_login(page, waiter["name"], waiter["pin"])
+    price = simple_product["price"]
+    total = 2 * price
+    discounted = total - round(total * 0.1 * 100) / 100
+    cart(page).get_by_role("button", name=re.compile("Takeaway")).click()
+    dish(page, simple_product["name"]).click()
+    dish(page, simple_product["name"]).click()
+    cart(page).get_by_role("button", name=re.compile("Готівка")).click()
+
+    received = modal(page).locator("input[type=number]")
+    pay_button = modal(page).get_by_role("button", name=re.compile("Оплачено"))
+
+    # Без знижки: меншу за суму чека сплатою не закрити
+    expect(pay_button).to_be_enabled()
+    received.fill(str(int(total) - 1))
+    expect(pay_button).to_be_disabled()
+
+    # Зі знижкою межа — сума вже зі знижкою, а не повна ціна
+    modal(page).get_by_role("button", name="-10%", exact=True).click()
+    expect(received).to_have_value(money(discounted))
+    expect(pay_button).to_be_enabled()
+    received.fill(str(int(discounted) - 1))
+    expect(pay_button).to_be_disabled()
+    expect(modal(page).get_by_text("Решта гостю:")).to_have_count(0)
+
+    received.fill(str(int(discounted) + 100))
+    expect(pay_button).to_be_enabled()
+    expect(pay_button).to_contain_text(f"Решта: {money(int(discounted) + 100 - discounted)} ₴")
+    modal(page).get_by_role("button", name="Без решти").click()
+    expect(received).to_have_value(money(discounted))
+    expect(pay_button).to_contain_text("Решта: 0 ₴")
 
 
 def test_takeaway_card_payment(
