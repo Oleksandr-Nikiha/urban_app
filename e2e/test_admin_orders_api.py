@@ -110,6 +110,33 @@ def test_patch_status_updates_order_and_group_and_is_idempotent(
     assert missing.status_code == 404
 
 
+def test_patch_maps_every_order_status_to_its_group_status(
+    api: httpx.Client, admin_headers: dict[str, str], simple_product: dict
+) -> None:
+    """Група замовлення має вужчий набір статусів, ніж саме замовлення: кожен статус має свою пару."""
+    guest = _guest_order(api, simple_product)
+    expected = [
+        ("confirmed", "accepted"),
+        ("in_progress", "cooking"),
+        ("cooking", "cooking"),
+        ("ready", "ready"),
+        ("ready_for_pickup", "ready"),
+        ("on_the_way", "ready"),
+        ("delivering", "ready"),
+        ("pending_moderation", "pending"),
+        ("completed", "ready"),
+        ("rejected", "cancelled"),
+        ("cancelled", "cancelled"),
+    ]
+    for order_status, group_status in expected:
+        response = api.patch(
+            f"/admin/orders/{guest['id']}/status", json={"status": order_status}, headers=admin_headers
+        )
+        assert response.status_code == 200, f"{order_status}: {response.text}"
+        order = _detail(api, admin_headers, guest["id"])
+        assert (order["status"], order["groups"][0]["status"]) == (order_status, group_status)
+
+
 def test_put_edits_fields_and_replaces_items_with_options(
     api: httpx.Client, admin_headers: dict[str, str], simple_product: dict
 ) -> None:
@@ -212,12 +239,13 @@ def test_notify_rejects_web_order_without_telegram_client(
 
 
 def test_manager_works_only_with_own_location_orders(
-    api: httpx.Client, simple_product: dict, insert_order, create_manager
+    api: httpx.Client, admin_headers: dict[str, str], simple_product: dict, insert_order, create_manager
 ) -> None:
     manager = create_manager(location_id=ADMIN_LOCATION)
     headers = manager["headers"]
     foreign = _guest_order(api, simple_product)  # заклад №1
     own = insert_order(status="in_progress", location_id=ADMIN_LOCATION)
+    foreign_before = _detail(api, admin_headers, foreign["id"])
 
     # Список менеджера обмежений його закладом, навіть якщо просити інший
     listed = api.get("/admin/orders", params={"location_id": LOCATION_ID, "limit": 100}, headers=headers).json()
@@ -234,6 +262,10 @@ def test_manager_works_only_with_own_location_orders(
         assert response.status_code == 403, response.text
         assert "іншому закладу" in response.json()["detail"]
     assert api.get(f"/admin/orders/{foreign['id']}", headers={"X-Admin-Token": "x"}).status_code == 401
+    # 403 мало б прийти до запису, а не після нього: чуже замовлення лишилось як було
+    untouched = _detail(api, admin_headers, foreign["id"])
+    assert untouched["status"] == foreign_before["status"] and untouched["comment"] == foreign_before["comment"]
+    assert untouched["groups"][0]["status"] == foreign_before["groups"][0]["status"]
 
     # Своє замовлення: усе дозволено
     assert api.get(f"/admin/orders/{own}", headers=headers).status_code == 200

@@ -301,7 +301,7 @@ class TestAutoNotifyClientOnEdit:
     async def test_notifies_client_when_time_changed(self, async_client, mock_db_conn):
         headers = self._wire(mock_db_conn)
         with (
-            patch("src.routers.admin.orders.send_telegram_message", new=AsyncMock()) as send,
+            patch("src.routers.admin.orders.update.send_telegram_message", new=AsyncMock()) as send,
             patch.object(OrderNotifier, "sync_manager_message", new=AsyncMock()),
         ):
             res = await async_client.put(
@@ -316,7 +316,7 @@ class TestAutoNotifyClientOnEdit:
     async def test_no_client_message_when_nothing_changed(self, async_client, mock_db_conn):
         headers = self._wire(mock_db_conn)
         with (
-            patch("src.routers.admin.orders.send_telegram_message", new=AsyncMock()) as send,
+            patch("src.routers.admin.orders.update.send_telegram_message", new=AsyncMock()) as send,
             patch.object(OrderNotifier, "sync_manager_message", new=AsyncMock()),
         ):
             res = await async_client.put(
@@ -324,4 +324,30 @@ class TestAutoNotifyClientOnEdit:
             )
 
         assert res.status_code == 200, res.text
+        send.assert_not_awaited()
+
+    async def test_notify_endpoint_sends_receipt_to_client(self, async_client, mock_db_conn):
+        """POST /notify вручну шле клієнту актуальний чек (HTML) у Telegram."""
+        headers = self._wire(mock_db_conn)
+        with patch("src.routers.admin.orders.notify.send_telegram_message", new=AsyncMock()) as send:
+            res = await async_client.post("/api/admin/orders/42/notify", headers=headers)
+
+        assert res.status_code == 200, res.text
+        assert res.json() == {"status": "ok", "message": "Сповіщення надіслано клієнту"}
+        send.assert_awaited_once()
+        kwargs = send.await_args.kwargs
+        assert kwargs["chat_id"] == 555
+        assert kwargs["parse_mode"] == "HTML"
+        assert "Оновлення замовлення #42" in kwargs["text"]
+
+    async def test_notify_endpoint_requires_configured_bot_token(self, async_client, mock_db_conn):
+        headers = self._wire(mock_db_conn)
+        with (
+            patch("src.routers.admin.orders.notify.get_settings", return_value=SimpleNamespace(bot_token="")),
+            patch("src.routers.admin.orders.notify.send_telegram_message", new=AsyncMock()) as send,
+        ):
+            res = await async_client.post("/api/admin/orders/42/notify", headers=headers)
+
+        assert res.status_code == 500
+        assert "BOT_TOKEN" in res.json()["detail"]
         send.assert_not_awaited()
