@@ -233,7 +233,7 @@ api/          FastAPI — REST для Mini App, сайтів, POS і адмін-
 bot/          aiogram — точка входу /start, нотифікації, модерація замовлень, розсилки
 frontend/     React + TS + Vite — клієнтський Telegram Mini App (порт 5173)
 web-admin/    автономна веб-панель адміністратора (порт 5178)
-web-pos/      POS-портал для офіціантів і касирів (порт 5177)
+web-pos/      POS-портал для офіціантів і касирів (порт 5177); стан термінала — у src/hooks/ (кошик, гість і бонуси, меню, чеки)
 web-shop/     універсальний шаблон сайту закладу; бренди у web-shop/brands/<назва> (pizza -> 5175, croissants -> 5174)
 web-group/    портал мережі Urban Club (порт 5176)
 web-shared/   спільний код сайтів (типи, утиліти, хуки); синхронізується `scripts/sync_web_shared.py`

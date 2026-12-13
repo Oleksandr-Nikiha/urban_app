@@ -340,10 +340,18 @@ def test_takeaway_card_payment(
 # --- Клієнт і бонуси ----------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("balance", [100, 1000], ids=["balance-below-sum", "balance-above-sum"])
 def test_loyalty_customer_spends_bonuses_on_takeaway(
-    page: Page, api: httpx.Client, admin_headers: dict[str, str], waiter: dict, simple_product: dict, create_user
+    page: Page,
+    api: httpx.Client,
+    admin_headers: dict[str, str],
+    waiter: dict,
+    simple_product: dict,
+    create_user,
+    balance: int,
 ) -> None:
-    customer = create_user(bonus_balance=100)
+    # Списується менше з двох: баланс гостя або сума чека — перевіряємо обидві межі
+    customer = create_user(bonus_balance=balance)
     pos_login(page, waiter["name"], waiter["pin"])
     price = simple_product["price"]
 
@@ -352,12 +360,12 @@ def test_loyalty_customer_spends_bonuses_on_takeaway(
     # Поле лишає лише цифри, пошук працює і за Enter
     expect(phone).to_have_value(re.compile(r"^\d+$"))
     phone.press("Enter")
-    expect(cart(page).get_by_text("Бонуси:")).to_contain_text("100 ₴")
+    expect(cart(page).get_by_text("Бонуси:")).to_contain_text(f"{balance} ₴")
     expect(cart(page).get_by_text("Списати бонуси")).to_have_count(0)  # у залі бонуси не списуються
 
     cart(page).get_by_role("button", name=re.compile("Takeaway")).click()
     dish(page, simple_product["name"]).click()
-    spend = min(price, 100)
+    spend = min(price, balance)
     toggle = cart(page).get_by_role("button", name=re.compile("Списати бонуси|Списано"))
     toggle.click()
     expect(toggle).to_have_text(f"Списано -{money(spend)} ₴")
@@ -367,6 +375,10 @@ def test_loyalty_customer_spends_bonuses_on_takeaway(
 
     toggle.click()
     cart(page).get_by_role("button", name=re.compile("Готівка")).click()
+    # Вікно оплати показує суму вже без списаних бонусів
+    expect(page.get_by_text("Сума до сплати").locator("xpath=following-sibling::p")).to_have_text(
+        f"{money(price - spend)} ₴"
+    )
     order_id = pay(page, "Готівка", "Оплачено")
 
     order = admin_order(api, admin_headers, order_id)
@@ -376,7 +388,7 @@ def test_loyalty_customer_spends_bonuses_on_takeaway(
         for row in api.get("/admin/users", params={"query": customer["phone"]}, headers=admin_headers).json()
         if row["id"] == customer["id"]
     )
-    assert user["bonus_balance"] == 100 - spend
+    assert user["bonus_balance"] == balance - spend
     # Після замовлення клієнт зі списку чека скинутий
     expect(phone).to_have_value("")
     expect(cart(page).get_by_text("Бонуси:")).to_have_count(0)
@@ -407,7 +419,8 @@ def test_unknown_guest_can_be_registered_from_cart(page: Page, waiter: dict) -> 
 
     expect(cart(page).get_by_text("E2E Гість")).to_be_visible()
     expect(cart(page).get_by_text("Бонуси:")).to_contain_text("50 ₴")
-    expect(cart(page).get_by_placeholder(re.compile("Телефон"))).to_have_value(re.compile(r"\d{9}$"))
+    # У полі тепер номер гостя в нормалізованому вигляді (+380…), а не те, що друкували
+    expect(cart(page).get_by_placeholder(re.compile("Телефон"))).to_have_value(f"+{digits}")
 
     cart(page).get_by_title("Скинути клієнта").click()
     expect(cart(page).get_by_text("E2E Гість")).to_have_count(0)
@@ -422,10 +435,14 @@ def test_append_items_to_open_table_order(
 ) -> None:
     order_id = api_dine_in_order(api, waiter, simple_product, table="5")
     pos_login(page, waiter["name"], waiter["pin"])
+    # Недоформлений чек у терміналі не потрапляє в дозамовлення: вхід у режим очищає кошик
+    dish(page, simple_product["name"]).click()
+    expect(cart_row(page, simple_product["name"])).to_have_count(1)
 
     open_orders_tab(page)
     expect(order_card(page, order_id)).to_contain_text("Стіл #5")
     order_card(page, order_id).get_by_role("button", name=re.compile("Дозамовити")).click()
+    expect(cart_row(page, simple_product["name"])).to_have_count(0)
 
     # Термінал у режимі дозамовлення: заголовок чека, стіл від замовлення, перемикача «В закладі/Takeaway» немає
     expect(cart(page).get_by_role("heading", name=f"Дозамовлення #{order_id}")).to_be_visible()
@@ -543,11 +560,14 @@ def test_staff_without_location_switches_between_locations_and_cart_resets(
 
     dish(page, simple_product["name"]).click()
     expect(cart_row(page, simple_product["name"])).to_have_count(1)
+    page.get_by_role("button", name=re.compile("Суші та роли$")).click()
 
     page.get_by_role("button", name=re.compile("Bakery")).click()
     expect(page.get_by_role("button", name=re.compile("Круасани$"))).to_be_visible()
     expect(dish(page, "Il Tonna")).to_have_count(0)
     expect(cart(page).get_by_text("Чек порожній")).to_be_visible()
+    # Обрана категорія закладу №1 скинута: у новому закладі показано все меню, а не порожній список
+    expect(page.get_by_text("Страви не знайдені")).to_have_count(0)
 
     page.get_by_role("button", name=re.compile("Pizza & Sushi")).click()
     expect(dish(page, "Il Tonna")).to_be_visible()
