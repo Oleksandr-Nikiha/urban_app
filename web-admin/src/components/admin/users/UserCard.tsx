@@ -169,20 +169,8 @@ export function UserCard({
           type="button"
           onClick={() => {
             haptic("light");
-            const action = user.is_phone_verified
-              ? "зняти верифікацію телефону"
-              : "встановити верифікацію телефону";
-            if (
-              window.confirm(
-                `Ви впевнені, що хочете ${action} для клієнта ${user.full_name}? ${
-                  user.is_phone_verified
-                    ? "Клієнт зможе самостійно змінити свій номер у профілі."
-                    : ""
-                }`,
-              )
-            ) {
-              onTogglePhoneVerified();
-            }
+            // Підтвердження питає батьківський UsersTab (showConfirm), як і для блокування та видалення
+            onTogglePhoneVerified();
           }}
           disabled={isUpdating}
           title={
