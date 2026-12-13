@@ -11,11 +11,26 @@ from conftest import ADMIN_URL
 from playwright.sync_api import Page, expect
 
 
-def _open_clients_tab(page: Page) -> None:
-    # Підтвердження дій (showConfirm / window.confirm) приймаємо автоматично
-    page.on("dialog", lambda dialog: dialog.accept())
+def _open_clients_tab(page: Page, decisions: list[bool] | None = None) -> list[str]:
+    """Відкриває вкладку «Клієнти» і повертає список текстів діалогів підтвердження, що з'явилися.
+
+    Діалоги (showConfirm / window.confirm) приймаються автоматично; `decisions` задає відповіді
+    по черзі (False — відхилити), коли відповіді закінчуються, діалоги приймаються.
+    """
+    messages: list[str] = []
+    answers = list(decisions or [])
+
+    def on_dialog(dialog) -> None:
+        messages.append(dialog.message)
+        if answers.pop(0) if answers else True:
+            dialog.accept()
+        else:
+            dialog.dismiss()
+
+    page.on("dialog", on_dialog)
     page.goto(ADMIN_URL)
     page.get_by_role("button", name="Клієнти").first.click()
+    return messages
 
 
 def _search(page: Page, text: str) -> None:
@@ -86,6 +101,57 @@ def test_admin_verifies_client_phone(
     expect(card.get_by_text("Не верифіковано")).to_be_visible()
     card.get_by_role("button", name="Верифікувати").click()
     expect(card.get_by_text("✓ Верифіковано")).to_be_visible()
+    assert _user(api, admin_headers, user)["is_phone_verified"] is True
+
+
+def test_phone_verification_asks_for_confirmation_once_each_way(
+    admin_page: Page, api: httpx.Client, admin_headers: dict[str, str], create_user
+) -> None:
+    user = create_user()
+    dialogs = _open_clients_tab(admin_page)
+    _search(admin_page, user["phone"])
+    card = _card(admin_page, user["name"])
+
+    card.get_by_role("button", name="Верифікувати").click()
+    expect(card.get_by_text("✓ Верифіковано")).to_be_visible()
+    assert len(dialogs) == 1, dialogs
+    assert "встановити верифікацію телефону" in dialogs[0] and user["name"] in dialogs[0]
+    assert _user(api, admin_headers, user)["is_phone_verified"] is True
+
+    # Зняття верифікації теж одне підтвердження, і воно попереджає, що клієнт зможе змінити номер
+    card.get_by_role("button", name="Зняти вериф.").click()
+    expect(card.get_by_text("Не верифіковано")).to_be_visible()
+    assert len(dialogs) == 2, dialogs
+    assert "зняти верифікацію телефону" in dialogs[1]
+    assert "Клієнт зможе самостійно змінити свій номер" in dialogs[1]
+    assert _user(api, admin_headers, user)["is_phone_verified"] is False
+
+
+def test_dismissed_verification_confirmation_changes_nothing(
+    admin_page: Page, api: httpx.Client, admin_headers: dict[str, str], create_user
+) -> None:
+    user = create_user()
+    patches: list[str] = []
+    admin_page.on(
+        "request",
+        lambda request: patches.append(request.url) if request.method == "PATCH" and "/admin/users/" in request.url else None,
+    )
+    # Перше підтвердження відхиляємо, друге приймаємо
+    dialogs = _open_clients_tab(admin_page, decisions=[False, True])
+    _search(admin_page, user["phone"])
+    card = _card(admin_page, user["name"])
+
+    card.get_by_role("button", name="Верифікувати").click()
+    expect(card.get_by_text("Не верифіковано")).to_be_visible()
+    assert len(dialogs) == 1, dialogs
+    assert patches == []
+    assert _user(api, admin_headers, user)["is_phone_verified"] is False
+
+    # Після відмови кнопка працює як зазвичай: один діалог — один запит
+    card.get_by_role("button", name="Верифікувати").click()
+    expect(card.get_by_text("✓ Верифіковано")).to_be_visible()
+    assert len(dialogs) == 2, dialogs
+    assert len(patches) == 1
     assert _user(api, admin_headers, user)["is_phone_verified"] is True
 
 
