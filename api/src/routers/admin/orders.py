@@ -27,6 +27,23 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# Статус замовлення → статус його групи. Група має вужчий набір (CHECK order_groups_status_check),
+# тому сирий статус замовлення («in_progress», «completed») у групу писати не можна.
+GROUP_STATUS_MAP = {
+    "pending_moderation": "pending",
+    "confirmed": "accepted",
+    "in_progress": "cooking",
+    "cooking": "cooking",
+    "ready": "ready",
+    "ready_for_pickup": "ready",
+    "on_the_way": "ready",
+    "delivering": "ready",
+    "completed": "ready",
+    "rejected": "cancelled",
+    "cancelled": "cancelled",
+}
+
+
 def build_client_update_text(order: AdminOrderDetailOut) -> str:
     """HTML-повідомлення клієнту з актуальним складом, часом і сумою замовлення."""
     items_text_list = []
@@ -219,7 +236,9 @@ async def patch_admin_order_status(
             raise HTTPException(status_code=404, detail="Замовлення не знайдено")
 
         old_status = order["status"]
-        new_status = payload.status
+        new_status = payload.status.strip()
+        if new_status not in GROUP_STATUS_MAP:
+            raise HTTPException(status_code=400, detail=f"Неприпустимий статус замовлення: {new_status}")
 
         if staff["role"] == "manager" and staff["location_id"] is not None:
             loc_exists = await conn.fetchval(
@@ -238,7 +257,7 @@ async def patch_admin_order_status(
             )
             await conn.execute(
                 "UPDATE order_groups SET status = $1 WHERE order_id = $2",
-                new_status,
+                GROUP_STATUS_MAP[new_status],
                 order_id,
             )
             if new_status in ("completed", "delivered"):
@@ -335,19 +354,6 @@ async def update_admin_order(
 
         if data.status is not None:
             clean_status = data.status.strip()
-            GROUP_STATUS_MAP = {
-                "pending_moderation": "pending",
-                "confirmed": "accepted",
-                "in_progress": "cooking",
-                "cooking": "cooking",
-                "ready": "ready",
-                "ready_for_pickup": "ready",
-                "on_the_way": "ready",
-                "delivering": "ready",
-                "completed": "ready",
-                "rejected": "cancelled",
-                "cancelled": "cancelled",
-            }
             if clean_status not in GROUP_STATUS_MAP:
                 raise HTTPException(
                     status_code=400,

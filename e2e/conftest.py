@@ -300,6 +300,44 @@ def pos_headers(api: httpx.Client, staff_id: int, pin: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['token']}"}
 
 
+async def _insert_manager(telegram_id: int, role: str, location_id: int | None, phone: str) -> None:
+    conn = await asyncpg.connect(DATABASE_URL)
+    try:
+        await conn.execute(
+            """
+            INSERT INTO users (telegram_id, full_name, phone, delivery_address)
+            VALUES ($1, $2, $3, '-')
+            ON CONFLICT (telegram_id) DO NOTHING
+            """,
+            telegram_id,
+            f"E2E Менеджер {telegram_id}",
+            phone,
+        )
+        await conn.execute(
+            "INSERT INTO managers (telegram_id, role, location_id, is_active) VALUES ($1, $2, $3, true)",
+            telegram_id,
+            role,
+            location_id,
+        )
+    finally:
+        await conn.close()
+
+
+@pytest.fixture
+def create_manager(api: httpx.Client, seeded_staff: None):
+    """Фабрика менеджерів закладу із справжнім токеном адмінки (вхід через Telegram Login Widget)."""
+
+    def make(location_id: int | None, role: str = "manager") -> dict:
+        telegram_id = 800_000_000 + uuid.uuid4().int % 90_000_000
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(asyncio.run, _insert_manager(telegram_id, role, location_id, unique_phone())).result()
+        response = api.post("/admin/auth/telegram-widget", json=_telegram_widget_payload(telegram_id))
+        assert response.status_code == 200, response.text
+        return {"telegram_id": telegram_id, "headers": {"X-Admin-Token": response.json()["token"]}}
+
+    return make
+
+
 async def _insert_order(
     status: str, fulfillment_type: str, payment_method: str, total: float, days_ago: int, location_id: int
 ) -> int:
