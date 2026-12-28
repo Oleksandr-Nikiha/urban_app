@@ -5,7 +5,7 @@
 та каналом нотифікацій.
 
 [![CI](https://github.com/Oleksandr-Nikiha/urban_app/actions/workflows/ci.yml/badge.svg)](https://github.com/Oleksandr-Nikiha/urban_app/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm%20Noncommercial%201.0.0-blue.svg)](LICENSE)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.167-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![aiogram](https://img.shields.io/badge/aiogram-3.34-2CA5E0.svg?logo=telegram&logoColor=white)](https://aiogram.dev/)
@@ -662,4 +662,8 @@ PR вітаються — див. [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Ліцензія
 
-[MIT](LICENSE) © 2026 Oleksandr Nikiha
+[PolyForm Noncommercial 1.0.0](LICENSE) © 2026 Oleksandr Nikiha
+
+Код можна копіювати, вивчати, змінювати й поширювати з некомерційною метою, зберігаючи ліцензію та
+позначку про авторство. Продавати його чи використовувати для заробітку можна лише за окремою письмовою
+згодою автора. Сторонні бібліотеки й шрифти мають власні ліцензії.
